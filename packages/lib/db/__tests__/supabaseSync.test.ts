@@ -227,6 +227,8 @@ describe('Fase 6/7 — supabaseSync (borda snake_case)', () => {
     expect(res.emptyStores).not.toContain('accounts');
     expect(res.remoteCounts.accounts).toBe(1);
     expect(res.localOnlyCounts.accounts).toBe(1);
+    expect(res.localOnly.accounts).toContain('local-only');
+    expect(res.localOnly.accounts).not.toContain('a1');
   });
 
   it('pull registra conflito Opção B sem sobrescrever o local', async () => {

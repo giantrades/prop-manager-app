@@ -210,6 +210,8 @@ export interface PullResult {
   emptyStores: StoreName[];
   /** Registros que existem SÓ neste aparelho (id ausente na nuvem) por store. */
   localOnlyCounts: Record<string, number>;
+  /** IDs desses registros — base do backfill único do aparelho de origem. */
+  localOnly: Record<string, string[]>;
   /** Falhas por tabela (pull NÃO aborta: as demais continuam). */
   errors: string[];
 }
@@ -332,7 +334,9 @@ export function createSupabaseSync(
   const pull = async (): Promise<PullResult> => {
     const userId = await getUserId();
     if (!userId) {
-      return { applied: 0, conflicts: 0, remoteCounts: {}, emptyStores: [], localOnlyCounts: {}, errors: [] };
+      return {
+        applied: 0, conflicts: 0, remoteCounts: {}, emptyStores: [], localOnlyCounts: {}, localOnly: {}, errors: [],
+      };
     }
     const startedAt = Date.now();
     const entityCounts: Record<string, number> = {};
@@ -424,13 +428,19 @@ export function createSupabaseSync(
     // Só CONTAMOS o que existe só aqui (diagnóstico): assim a UI avisa "toque em Enviar
     // este aparelho" quando a nuvem ainda não tem tudo o que este aparelho tem.
     const localOnlyCounts: Record<string, number> = {};
+    const localOnly: Record<string, string[]> = {};
     for (const [storeName, remoteIds] of remoteIdsByStore) {
       if (storeName === 'meta') continue; // meta já é backfillado incondicionalmente no boot
       try {
         const keyPath = keyPathFor(storeName);
         const locals = await ds.list(storeName);
-        const missing = locals.filter((r) => !remoteIds.has(String((r as Record<string, unknown>)[keyPath] ?? ''))).length;
-        if (missing > 0) localOnlyCounts[storeName] = missing;
+        const missing = locals
+          .map((r) => String((r as Record<string, unknown>)[keyPath] ?? ''))
+          .filter((id) => id && !remoteIds.has(id));
+        if (missing.length > 0) {
+          localOnlyCounts[storeName] = missing.length;
+          localOnly[storeName] = missing;
+        }
       } catch {
         /* store ainda não existe neste aparelho */
       }
@@ -449,7 +459,7 @@ export function createSupabaseSync(
       entityCounts,
       durationMs: Date.now() - startedAt,
     });
-    return { applied, conflicts, remoteCounts, emptyStores, localOnlyCounts, errors };
+    return { applied, conflicts, remoteCounts, emptyStores, localOnlyCounts, localOnly, errors };
   };
 
   const listConflicts = async (): Promise<SyncConflict[]> => {

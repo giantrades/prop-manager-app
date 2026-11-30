@@ -233,18 +233,45 @@ export function FinanceProvider({ children, adapter = null }) {
         } catch {
           /* noop */
         }
-        // Backfill de stores que a nuvem ainda NÃO tem (ex.: contas/trades criados antes do
-        // sync existir). Só envia quando o remoto está VAZIO — nunca sobrescreve outro
-        // aparelho. Assim o PC "semeia" a nuvem e o celular passa a receber tudo no pull.
-        for (const store of pulled?.emptyStores ?? []) {
-          if (store === 'meta') continue; // já coberto acima
-          const entityType = ENTITY_BY_STORE[store];
-          if (!entityType) continue;
-          try {
-            const recs = await ds.list(store);
-            for (const rec of recs) syncEngine?.enqueue(entityType, rec);
-          } catch {
-            /* store pode ainda não existir neste aparelho */
+        // Backfill ÚNICO por aparelho: sobe o que existe aqui e nunca chegou na nuvem
+        // (ex.: contas/trades criados antes do sync existir). Envia só IDs ausentes no
+        // remoto — nunca sobrescreve registro de outro aparelho. É o que "semeia" a nuvem
+        // a partir do PC; o celular recebe tudo no pull seguinte.
+        let backfillDone = false;
+        try {
+          backfillDone = localStorage.getItem('sync:localBackfillDone') === '1';
+        } catch {
+          backfillDone = true; // sem storage: não arrisca repetir a cada boot
+        }
+        if (!backfillDone && pulled?.localOnly) {
+          let queued = 0;
+          for (const [store, ids] of Object.entries(pulled.localOnly)) {
+            const entityType = ENTITY_BY_STORE[store];
+            if (!entityType) continue;
+            for (const id of ids) {
+              try {
+                const rec = await ds.get(store, id);
+                if (!rec) continue;
+                syncEngine?.enqueue(entityType, rec);
+                queued += 1;
+              } catch {
+                /* registro sumiu entre o pull e o backfill */
+              }
+            }
+          }
+          if (queued > 0) {
+            // Só marca como feito se a fila realmente esvaziou; senão tenta no próximo boot.
+            try {
+              const sent = await syncEngine?.flushNow?.();
+              if (sent && syncEngine?.pending === 0) {
+                localStorage.setItem('sync:localBackfillDone', '1');
+              }
+              console.info(`[sync] backfill inicial: ${sent?.count ?? 0} registro(s) enviados.`);
+            } catch {
+              /* re-tenta no próximo boot */
+            }
+          } else {
+            try { localStorage.setItem('sync:localBackfillDone', '1'); } catch { /* noop */ }
           }
         }
         // Realtime: mudança remota agenda um pull (debounce).
