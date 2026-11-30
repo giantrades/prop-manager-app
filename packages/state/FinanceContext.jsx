@@ -60,6 +60,9 @@ const STORE_BY_ENTITY = {
   firm_cost: 'firm_costs',
   meta: 'meta',
 };
+const ENTITY_BY_STORE = Object.fromEntries(
+  Object.entries(STORE_BY_ENTITY).map(([entity, store]) => [store, entity]),
+);
 
 /**
  * @param {object} props
@@ -122,14 +125,15 @@ export function FinanceProvider({ children, adapter = null }) {
       }
 
       // Sync Supabase (T7.8/T13): só sincroniza se houver usuário logado; senão no-op.
-      const getUserId = async () => {
+      const getAuthUser = async () => {
         try {
           const { data } = await supabase.auth.getUser();
-          return data?.user?.id ?? null;
+          return data?.user ?? null;
         } catch {
           return null;
         }
       };
+      const getUserId = async () => (await getAuthUser())?.id ?? null;
       const supabaseSync = createSupabaseSync(supabase, ds, getUserId);
       syncEngine = makeSupabaseSyncEngine(supabaseSync);
 
@@ -143,7 +147,10 @@ export function FinanceProvider({ children, adapter = null }) {
         console.error(`[sync] ${p?.phase ?? 'sync'} falhou: ${p?.message ?? 'erro desconhecido'}`);
         publishCloudStatus({ error: p?.message ?? 'erro no sync', phase: p?.phase ?? null });
       });
-      publishCloudStatus({ userId: (await getUserId()) ? 'ok' : 'sem-login' });
+      {
+        const u = await getAuthUser();
+        publishCloudStatus({ userId: u ? 'ok' : 'sem-login', email: u?.email ?? null });
+      }
 
       // Enfileira mudanças locais (ignora pull/restore pra não re-push em loop).
       offChange = ds.bus.on('datastore:change', async (payload) => {
@@ -214,7 +221,9 @@ export function FinanceProvider({ children, adapter = null }) {
           unsubCloud = null;
         }
         // Pull inicial (consolidação remota -> local).
-        await supabaseSync.pull().catch((e) => console.error('[sync] pull falhou', e));
+        const pulled = await supabaseSync
+          .pull()
+          .catch((e) => { console.error('[sync] pull falhou', e); return null; });
         if (cancelled) return;
         // Backfill: sobe o meta local do usuário que ainda não está no remoto
         // (categorias, orçamento, regras, marcos, checklist, CDI/FX, firms...).
@@ -223,6 +232,20 @@ export function FinanceProvider({ children, adapter = null }) {
           for (const m of allMeta) if (isSyncedMetaKey(m.key)) syncEngine?.enqueue('meta', m);
         } catch {
           /* noop */
+        }
+        // Backfill de stores que a nuvem ainda NÃO tem (ex.: contas/trades criados antes do
+        // sync existir). Só envia quando o remoto está VAZIO — nunca sobrescreve outro
+        // aparelho. Assim o PC "semeia" a nuvem e o celular passa a receber tudo no pull.
+        for (const store of pulled?.emptyStores ?? []) {
+          if (store === 'meta') continue; // já coberto acima
+          const entityType = ENTITY_BY_STORE[store];
+          if (!entityType) continue;
+          try {
+            const recs = await ds.list(store);
+            for (const rec of recs) syncEngine?.enqueue(entityType, rec);
+          } catch {
+            /* store pode ainda não existir neste aparelho */
+          }
         }
         // Realtime: mudança remota agenda um pull (debounce).
         unsubCloud = await supabaseSync.subscribe(schedulePull);

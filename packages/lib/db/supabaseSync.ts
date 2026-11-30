@@ -201,9 +201,22 @@ export interface SyncConflict {
 export const SYNC_CONFLICTS_KEY = 'sync:conflicts';
 const MAX_CONFLICTS = 50;
 
+export interface PullResult {
+  applied: number;
+  conflicts: number;
+  /** Quantas linhas existem na nuvem por store (0 = tabela vazia p/ esse usuário). */
+  remoteCounts: Record<string, number>;
+  /** Stores que vieram VAZIOS da nuvem — usado p/ backfill do aparelho de origem. */
+  emptyStores: StoreName[];
+  /** Registros que existem SÓ neste aparelho (id ausente na nuvem) por store. */
+  localOnlyCounts: Record<string, number>;
+  /** Falhas por tabela (pull NÃO aborta: as demais continuam). */
+  errors: string[];
+}
+
 export interface SupabaseSync {
   push: (batch: Array<{ entityType: string; record: SyncedRecord }>) => Promise<{ count: number; entityCounts: Record<string, number> }>;
-  pull: () => Promise<{ applied: number; conflicts: number }>;
+  pull: () => Promise<PullResult>;
   /** Apaga no Supabase (exclusão local propaga para a nuvem). Retorna quantos foram. */
   remove: (entityType: string, id: string) => Promise<number>;
   /**
@@ -316,12 +329,17 @@ export function createSupabaseSync(
     return 1;
   };
 
-  const pull = async () => {
+  const pull = async (): Promise<PullResult> => {
     const userId = await getUserId();
-    if (!userId) return { applied: 0, conflicts: 0 };
+    if (!userId) {
+      return { applied: 0, conflicts: 0, remoteCounts: {}, emptyStores: [], localOnlyCounts: {}, errors: [] };
+    }
     const startedAt = Date.now();
     const entityCounts: Record<string, number> = {};
-    const remoteIdsByStore = new Map<string, Set<string>>();
+    const remoteCounts: Record<string, number> = {};
+    const emptyStores: StoreName[] = [];
+    const remoteIdsByStore = new Map<StoreName, Set<string>>();
+    const errors: string[] = [];
     let applied = 0;
     let conflicts = 0;
     for (const [store, table] of Object.entries(TABLE_BY_ENTITY)) {
@@ -330,14 +348,27 @@ export function createSupabaseSync(
       const entity = STORE_ENTITY[storeName] ?? storeName;
       let rows: unknown[];
       try {
-        rows = await pullAllPages((win) =>
-          supabase.from(table).select('*').eq('user_id', userId).range(win.from, win.to),
-        );
+        // IMPORTANTE: o builder do supabase NÃO resolve pra array — resolve pra
+        // `{ data, error }`. Antes passávamos o builder direto pro pullAllPages, que
+        // descartava tudo por não ser Array → o pull NUNCA aplicava nada (celular vazio).
+        rows = await pullAllPages(async (win) => {
+          const { data, error } = await supabase
+            .from(table)
+            .select('*')
+            .eq('user_id', userId)
+            .range(win.from, win.to);
+          if (error) throw new Error(errText(error));
+          return Array.isArray(data) ? data : [];
+        });
       } catch (e) {
-        // app_meta pode não existir ainda — segue sem ele.
+        // app_meta pode não existir ainda — segue sem ele. Nas demais tabelas, NÃO aborta
+        // o pull inteiro (uma tabela quebrada não pode esconder todas as outras).
         if (table === 'app_meta') continue;
-        throw e;
+        errors.push(`${table}: ${errText(e)}`);
+        continue;
       }
+      remoteCounts[storeName] = rows.length;
+      if (rows.length === 0 && table !== 'app_meta') emptyStores.push(storeName);
       remoteIdsByStore.set(storeName, new Set(rows.map((row) => String((row as Record<string, unknown>).id ?? ''))));
       for (const row of rows) {
         const rec = snakeToCamel(row as Record<string, unknown>) as unknown as SyncedRecord;
@@ -346,38 +377,42 @@ export function createSupabaseSync(
         // Chave primária real de cada store (prop_extensions usa accountId).
         const key = (rec as unknown as Record<string, unknown>)[keyPathFor(storeName)] ?? rec.id;
         if (key == null) continue;
-        const local = await ds.get<SyncedRecord>(storeName, String(key));
-        if (!local) {
-          await ds.put(storeName, rec, { source: 'sync:pull' });
-          applied += 1;
-          entityCounts[storeName] = (entityCounts[storeName] ?? 0) + 1;
-          continue;
-        }
-        if (local.updatedAt === rec.updatedAt && local.deviceId === rec.deviceId) continue;
-        const fields = FINANCIAL_FIELDS_BY_ENTITY[entity] ?? [];
-        const differs = fields.filter(
-          (f) => !numEq((local as unknown as Record<string, unknown>)[f], (rec as unknown as Record<string, unknown>)[f]),
-        );
-        if (differs.length > 0) {
-          // Opção B: campo financeiro mexido dos dois lados → NÃO sobrescreve;
-          // registra o conflito e mantém o local até decisão humana.
-          await recordConflict(ds, {
-            id: `${entity}:${String(key)}`,
-            entityType: entity,
-            recordId: String(key),
-            fields: differs,
-            local: local as unknown as Record<string, unknown>,
-            remote: rec as unknown as Record<string, unknown>,
-            detectedAt: nowIso(),
-          });
-          conflicts += 1;
-          continue;
-        }
-        // Sem divergência financeira: vence o mais recente (LWW por updatedAt).
-        if (Date.parse(rec.updatedAt) >= Date.parse(local.updatedAt)) {
-          await ds.put(storeName, rec, { source: 'sync:pull' });
-          applied += 1;
-          entityCounts[storeName] = (entityCounts[storeName] ?? 0) + 1;
+        try {
+          const local = await ds.get<SyncedRecord>(storeName, String(key));
+          if (!local) {
+            await ds.put(storeName, rec, { source: 'sync:pull' });
+            applied += 1;
+            entityCounts[storeName] = (entityCounts[storeName] ?? 0) + 1;
+            continue;
+          }
+          if (local.updatedAt === rec.updatedAt && local.deviceId === rec.deviceId) continue;
+          const fields = FINANCIAL_FIELDS_BY_ENTITY[entity] ?? [];
+          const differs = fields.filter(
+            (f) => !numEq((local as unknown as Record<string, unknown>)[f], (rec as unknown as Record<string, unknown>)[f]),
+          );
+          if (differs.length > 0) {
+            // Opção B: campo financeiro mexido dos dois lados → NÃO sobrescreve;
+            // registra o conflito e mantém o local até decisão humana.
+            await recordConflict(ds, {
+              id: `${entity}:${String(key)}`,
+              entityType: entity,
+              recordId: String(key),
+              fields: differs,
+              local: local as unknown as Record<string, unknown>,
+              remote: rec as unknown as Record<string, unknown>,
+              detectedAt: nowIso(),
+            });
+            conflicts += 1;
+            continue;
+          }
+          // Sem divergência financeira: vence o mais recente (LWW por updatedAt).
+          if (Date.parse(rec.updatedAt) >= Date.parse(local.updatedAt)) {
+            await ds.put(storeName, rec, { source: 'sync:pull' });
+            applied += 1;
+            entityCounts[storeName] = (entityCounts[storeName] ?? 0) + 1;
+          }
+        } catch (e) {
+          errors.push(`${storeName}/${String(key)}: ${errText(e)}`);
         }
       }
     }
@@ -385,9 +420,36 @@ export function createSupabaseSync(
     // `deviceId` não era estável (registros do próprio usuário pareciam "de outro aparelho"
     // e eram removidos por não estarem na nuvem ainda). Exclusão propaga pelo `remove()`
     // (quem apaga manda o DELETE); o outro aparelho resolve no próximo push/pull do registro.
-    void remoteIdsByStore;
-    ds.bus.emit(EVENTS.SYNC_PULLED, { count: applied, entityCounts, durationMs: Date.now() - startedAt });
-    return { applied, conflicts };
+    //
+    // Só CONTAMOS o que existe só aqui (diagnóstico): assim a UI avisa "toque em Enviar
+    // este aparelho" quando a nuvem ainda não tem tudo o que este aparelho tem.
+    const localOnlyCounts: Record<string, number> = {};
+    for (const [storeName, remoteIds] of remoteIdsByStore) {
+      if (storeName === 'meta') continue; // meta já é backfillado incondicionalmente no boot
+      try {
+        const keyPath = keyPathFor(storeName);
+        const locals = await ds.list(storeName);
+        const missing = locals.filter((r) => !remoteIds.has(String((r as Record<string, unknown>)[keyPath] ?? ''))).length;
+        if (missing > 0) localOnlyCounts[storeName] = missing;
+      } catch {
+        /* store ainda não existe neste aparelho */
+      }
+    }
+    if (errors.length > 0) {
+      // Parcial: registra na UI/console, mas o que veio de bom já foi aplicado.
+      ds.bus.emit(EVENTS.SYNC_ERROR, {
+        phase: 'pull',
+        message: `${errors.length} tabela(s)/registro(s) falharam: ${errors.slice(0, 4).join(' | ')}${errors.length > 4 ? ' …' : ''}`,
+        retryable: true,
+        attempt: 1,
+      });
+    }
+    ds.bus.emit(EVENTS.SYNC_PULLED, {
+      count: applied,
+      entityCounts,
+      durationMs: Date.now() - startedAt,
+    });
+    return { applied, conflicts, remoteCounts, emptyStores, localOnlyCounts, errors };
   };
 
   const listConflicts = async (): Promise<SyncConflict[]> => {

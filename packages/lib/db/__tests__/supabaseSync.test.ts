@@ -13,7 +13,13 @@ function makeDs() {
 
 // Mock de supabase `from` que captura upsert/select.
 function mockSupabase() {
-  const calls: { upsert: Array<{ table: string; rows: unknown[]; onConflict?: string }>; select: Array<{ table: string; from: number; to: number }>; selectResults?: Record<string, unknown[]>; subscribedTables: string[] } = { upsert: [], select: [], subscribedTables: [] };
+  const calls: {
+    upsert: Array<{ table: string; rows: unknown[]; onConflict?: string }>;
+    select: Array<{ table: string; from: number; to: number }>;
+    selectResults?: Record<string, unknown[]>;
+    selectErrors?: Record<string, unknown>;
+    subscribedTables: string[];
+  } = { upsert: [], select: [], subscribedTables: [] };
   const make = (table: string) => ({
     upsert: async (rows: unknown[], opts?: { onConflict?: string }) => {
       calls.upsert.push({ table, rows, onConflict: opts?.onConflict });
@@ -21,9 +27,11 @@ function mockSupabase() {
     },
     select: () => ({
       eq: (_k: string, _v: unknown) => ({
+        // O client REAL do supabase resolve pra `{ data, error }` (não pra array).
         range: async (from: number, to: number) => {
           calls.select.push({ table, from, to });
-          return calls.selectResults?.[table] ?? [];
+          const error = calls.selectErrors?.[table] ?? null;
+          return { data: error ? null : (calls.selectResults?.[table] ?? []), error };
         },
       }),
     }),
@@ -164,7 +172,7 @@ describe('Fase 6/7 — supabaseSync (borda snake_case)', () => {
     expect(calls.upsert).toHaveLength(0);
   });
 
-  it('pull grava no DataService (source sync:pull) e remove user_id', async () => {
+  it('pull lê a resposta { data } do supabase e grava no DataService (remove user_id)', async () => {
     const { ds } = makeDs();
     const { supabase, calls } = mockSupabase();
     calls.selectResults = {
@@ -179,6 +187,46 @@ describe('Fase 6/7 — supabaseSync (borda snake_case)', () => {
     expect(accounts[0].kind).toBe('wallet');
     expect(accounts[0].defaultWeight).toBe(1);
     expect('user_id' in accounts[0]).toBe(false);
+  });
+
+  it('pull NÃO aborta quando uma tabela falha — as demais são aplicadas', async () => {
+    const { ds } = makeDs();
+    const { supabase, calls } = mockSupabase();
+    calls.selectErrors = { accounts: { message: 'relation "accounts" does not exist', code: '42P01' } };
+    calls.selectResults = {
+      trades: [
+        {
+          id: 'tr1', user_id: 'u1', account_id: 'a1', symbol: 'ES', direction: 'long',
+          quantity: 1, entry_price: 5000, exit_price: 5010, net_pnl: 10, updated_at: 't',
+          device_id: 'd', version: 0,
+        },
+      ],
+    };
+    const sync = createSupabaseSync(supabase as any, ds, async () => 'user-1');
+    const res = await sync.pull();
+    expect(res.errors.some((e) => e.includes('accounts'))).toBe(true);
+    expect(res.applied).toBeGreaterThanOrEqual(1);
+    expect(await ds.trades.list()).toHaveLength(1);
+  });
+
+  it('pull reporta emptyStores (nuvem vazia → backfill do aparelho)', async () => {
+    const { ds } = makeDs();
+    const { supabase, calls } = mockSupabase();
+    calls.selectResults = {
+      accounts: [
+        { id: 'a1', user_id: 'u1', kind: 'wallet', name: 'Wise', updated_at: 't', device_id: 'd', version: 0 },
+      ],
+    };
+    // Registro que só existe neste aparelho (nunca subiu) vira diagnóstico p/ UI.
+    await ds.put('accounts', {
+      id: 'local-only', kind: 'wallet', name: 'Local', updatedAt: 't', deviceId: 'd', version: 0,
+    } as any, { source: 'test' });
+    const sync = createSupabaseSync(supabase as any, ds, async () => 'user-1');
+    const res = await sync.pull();
+    expect(res.emptyStores).toContain('trades');
+    expect(res.emptyStores).not.toContain('accounts');
+    expect(res.remoteCounts.accounts).toBe(1);
+    expect(res.localOnlyCounts.accounts).toBe(1);
   });
 
   it('pull registra conflito Opção B sem sobrescrever o local', async () => {

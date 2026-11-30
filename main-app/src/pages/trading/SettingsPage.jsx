@@ -190,6 +190,65 @@ export default function SettingsPage() {
   const { toast } = useToast();
   const [busy, setBusy] = useState(false);
   const [conflicts, setConflicts] = useState([]);
+  const [syncLog, setSyncLog] = useState('');
+
+  const errText = (e) => {
+    if (!e) return 'erro desconhecido';
+    if (typeof e === 'string') return e;
+    const m = e.message ?? e.details ?? e.hint;
+    if (m) return String(m);
+    try { return JSON.stringify(e); } catch { return String(e); }
+  };
+
+  const pullNow = useCallback(async () => {
+    const f = finance;
+    if (!f?.cloud) { toast('O app ainda está carregando — tente de novo em instantes.', { type: 'warn' }); return; }
+    const pulled = await f.cloud.pull();
+    const lines = [
+      `puxados ${pulled?.applied ?? 0}`,
+      ...Object.entries(pulled?.entityCounts ?? {}).map(([k, v]) => `${k} ${v}`),
+    ];
+    const localOnly = Object.entries(pulled?.localOnlyCounts ?? {});
+    if (localOnly.length) {
+      lines.push(`só neste aparelho (ainda não enviados): ${localOnly.map(([k, v]) => `${k} ${v}`).join(' · ')}`);
+    }
+    if (pulled?.errors?.length) lines.push(`falhas: ${pulled.errors.slice(0, 3).join(' | ')}`);
+    setSyncLog(lines.join(' · '));
+    return pulled;
+  }, [finance, toast]);
+
+  const pushNow = useCallback(async () => {
+    const f = finance;
+    if (!f?.cloud) { toast('O app ainda está carregando — tente de novo em instantes.', { type: 'warn' }); return; }
+    const pushed = await f.cloud.pushAll();
+    const lines = [
+      `enviados ${pushed?.count ?? 0}`,
+      ...Object.entries(pushed?.entityCounts ?? {}).map(([k, v]) => `${k} ${v}`),
+    ];
+    setSyncLog(lines.join(' · '));
+    return pushed;
+  }, [finance, toast]);
+
+  const runSync = useCallback(async (mode) => {
+    setBusy(true);
+    setSyncLog('');
+    try {
+      if (mode === 'pull' || mode === 'both') {
+        try {
+          const p = await pullNow();
+          toast(`Nuvem → aparelho: ${p?.applied ?? 0} registro(s).`, { type: p?.errors?.length ? 'warn' : 'success' });
+        } catch (e) { toast(`Falha ao baixar: ${errText(e)}`, { type: 'error' }); }
+      }
+      if (mode === 'push' || mode === 'both') {
+        try {
+          const p = await pushNow();
+          toast(`Aparelho → nuvem: ${p?.count ?? 0} registro(s).`);
+        } catch (e) { toast(`Falha ao enviar: ${errText(e)}`, { type: 'error' }); }
+      }
+    } finally {
+      setBusy(false);
+    }
+  }, [pullNow, pushNow, toast]);
 
   const handleExport = useCallback(async () => {
     if (!finance) return;
@@ -269,31 +328,35 @@ export default function SettingsPage() {
       <div className="st-card">
         <div className="st-title">Sincronização (nuvem)</div>
         <p className="st-hint">
-          É automática: puxa ao abrir/focar e envia suas mudanças sozinha. O botão só força um ciclo agora.
-          O mesmo vale no celular — contas, gastos, investimentos, metas e firms chegam pela nuvem.
+          É automática: puxa ao abrir/focar e envia suas mudanças sozinha. No celular, contas, trades,
+          gastos, metas e firms chegam pela nuvem — o mesmo login nos dois aparelhos.
         </p>
         {cloudStatus && (
           <div className="st-hint" aria-live="polite">
-            {cloudStatus.userId === 'sem-login' ? <b>Sessão: SEM LOGIN (o sync não roda)</b> : <span>Sessão: logada ✓</span>}
+            {cloudStatus.userId === 'sem-login'
+              ? <b>Sessão: SEM LOGIN (o sync não roda)</b>
+              : <span>Sessão: logada ✓{cloudStatus.email ? ` (${cloudStatus.email})` : ''}</span>}
             {cloudStatus.at ? ` · último evento ${new Date(cloudStatus.at).toLocaleTimeString('pt-BR')}` : ''}
             {typeof cloudStatus.applied === 'number' ? ` · puxados ${cloudStatus.applied}` : ''}
             {typeof cloudStatus.pushed === 'number' ? ` · enviados ${cloudStatus.pushed}` : ''}
             {cloudStatus.error ? <> · <b className="st-err">erro: {cloudStatus.error}</b></> : ''}
           </div>
         )}
+        {cloudStatus?.entityCounts && Object.keys(cloudStatus.entityCounts).length > 0 && (
+          <div className="st-hint">
+            Baixado da nuvem: {Object.entries(cloudStatus.entityCounts).map(([k, v]) => `${k} ${v}`).join(' · ')}
+          </div>
+        )}
+        {syncLog && <div className="st-hint" aria-live="polite">{syncLog}</div>}
         <div className="st-actions">
-          <button className="st-btn" disabled={busy || !finance} onClick={async () => {
-            try {
-              const f = finance;
-              if (!f?.cloud) { toast('O app ainda está carregando — tente de novo em instantes.', { type: 'warn' }); return; }
-              const pulled = await f.cloud.pull();
-              const pushed = await f.cloud.pushAll();
-              toast(`Sincronizado — puxados ${pulled?.applied ?? 0}, enviados ${pushed?.count ?? 0}.`);
-            } catch (e) {
-              toast(`Falha ao sincronizar: ${e instanceof Error ? e.message : JSON.stringify(e)}`, { type: 'error' });
-            }
-          }}>Sincronizar agora</button>
+          <button className="st-btn" disabled={busy || !finance} onClick={() => runSync('both')}>Sincronizar agora</button>
+          <button className="st-btn" disabled={busy || !finance} onClick={() => runSync('pull')}>Baixar da nuvem</button>
+          <button className="st-btn" disabled={busy || !finance} onClick={() => runSync('push')}>Enviar este aparelho</button>
         </div>
+        <p className="st-hint">
+          Primeira vez no celular: no computador, toque em <b>Enviar este aparelho</b>; depois abra o app
+          no celular (ou toque em <b>Baixar da nuvem</b>) para receber contas, trades e firms.
+        </p>
         <SyncConflicts conflicts={conflicts} onResolve={handleResolve} loading={busy && conflicts.length === 0} />
       </div>
 
