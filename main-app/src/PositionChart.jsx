@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CandlestickSeries, CrosshairMode, createChart } from 'lightweight-charts';
 import { fmtMoney } from '@apps/ui/currency';
-import { X, SlidersHorizontal, Send, RefreshCw } from 'lucide-react';
+import { X, SlidersHorizontal, Send, RefreshCw, Pencil } from 'lucide-react';
 
 const PERIODS = [
   ['1m', '1m'],
@@ -89,6 +89,7 @@ export default function PositionChart({ position, order, adapter, online, onClos
   const fitRef = useRef(true);
   const periodRef = useRef(period);
   const dragRef = useRef(null);
+  const dragSessionRef = useRef(null);
   const levelsRef = useRef({});
   const editorRef = useRef(null);
 
@@ -387,72 +388,131 @@ export default function PositionChart({ position, order, adapter, online, onClos
     setEditor(null);
   };
 
+  // Encerra a sessão de arraste (pointer capture + listeners) sem mexer no estado visual.
+  const endDragSession = useCallback(() => {
+    const s = dragSessionRef.current;
+    if (!s) return;
+    dragSessionRef.current = null;
+    window.removeEventListener('pointermove', s.onMove);
+    window.removeEventListener('pointerup', s.onUp);
+    window.removeEventListener('pointercancel', s.onCancel);
+    try { s.el?.releasePointerCapture?.(s.pointerId); } catch { /* já liberado */ }
+  }, []);
+
+  useEffect(() => () => endDragSession(), [endDragSession]);
+
   const beginDrag = (kind, e) => {
-    if (!online) return;
     if (kind === 'order' ? !onSaveOrderPrice : !onSaveLevels) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
     const series = seriesRef.current;
     const el = wrapRef.current;
     const start = kind === 'order' ? displayEntry : kind === 'sl' ? slPrice : tpPrice;
-    if (!series || !el || !Number.isFinite(Number(start))) return;
+    if (!series || !el || !(Number(start) > 0)) return;
+    // No celular o dedo treme: exige um deslocamento maior antes de virar arraste,
+    // assim um toque simples abre o editor em vez de "quase arrastar".
+    const touch = e.pointerType === 'touch' || e.pointerType === 'pen';
+    const threshold = touch ? 12 : 4;
     e.preventDefault();
     e.stopPropagation();
+    endDragSession();
+    const target = e.currentTarget;
+    const pointerId = e.pointerId;
+    if (pointerId != null && target?.setPointerCapture) {
+      try { target.setPointerCapture(pointerId); } catch { /* sem capture, window segue ouvindo */ }
+    }
     const startPrice = Number(start);
     const isNew = kind === 'order' ? false : kind === 'sl' ? slNew : tpNew;
     const startX = e.clientX;
     const startY = e.clientY;
     let moved = false;
     let last = null;
+    let finished = false;
 
-    const move = (ev) => {
+    const priceAt = (clientY) => {
+      const rect = el.getBoundingClientRect();
+      const raw = series.coordinateToPrice(clientY - rect.top);
+      const rounded = roundTo(raw, precisionRef.current);
+      if (rounded == null) return null;
+      return kind === 'order' ? clampOrderPrice(rounded) : clampLevel(kind, rounded);
+    };
+
+    const onMove = (ev) => {
+      if (ev.pointerId !== pointerId) return;
       if (!moved) {
-        if (Math.abs(ev.clientX - startX) + Math.abs(ev.clientY - startY) <= 4) return;
+        if (Math.abs(ev.clientX - startX) + Math.abs(ev.clientY - startY) < threshold) return;
         moved = true;
       }
-      const rect = el.getBoundingClientRect();
-      const raw = series.coordinateToPrice(ev.clientY - rect.top);
-      const rounded = roundTo(raw, precisionRef.current);
-      if (rounded == null) return;
-      last = { kind, price: kind === 'order' ? clampOrderPrice(rounded) : clampLevel(kind, rounded) };
+      const price = priceAt(ev.clientY);
+      if (price == null) return;
+      last = { kind, price };
       dragRef.current = last;
       setDrag(last);
     };
-    const up = () => {
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', up);
+
+    const commit = () => {
+      const d = last || dragRef.current;
+      const finalPrice = d ? Number(d.price) : (isNew ? startPrice : null);
+      if (finalPrice == null) return;
+      if (!isNew && Math.abs(finalPrice - startPrice) < step / 2) return;
+      const next = roundTo(finalPrice, precisionRef.current);
+      if (next == null) return;
+      if (kind === 'order') {
+        setPendingOrder(next);
+        // Bracket do Quantower é offset em ticks: move SL/TP junto com o preço.
+        const delta = next - startPrice;
+        setPending((p) => {
+          const n = { ...(p ?? {}) };
+          if (Number(slPrice) > 0) n.sl = roundTo(Number(slPrice) + delta, precisionRef.current);
+          if (Number(tpPrice) > 0) n.tp = roundTo(Number(tpPrice) + delta, precisionRef.current);
+          return n;
+        });
+        onSaveOrderPrice?.(next);
+      } else {
+        setPending((p) => ({ ...(p ?? {}), [kind]: next }));
+        setPhantom((p) => { const n = { ...p }; delete n[kind]; return n; });
+        onSaveLevels?.(kind === 'sl' ? { sl: next } : { tp: next });
+      }
+    };
+
+    const finish = (commitDrag) => {
+      if (finished) return;
+      finished = true;
+      endDragSession();
+      dragRef.current = null;
+      setDrag(null);
       if (!moved) {
-        dragRef.current = null;
-        setDrag(null);
+        // Toque (ou clique) sem arraste: abre o editor manual daquela linha.
         openEditor(kind);
         return;
       }
-      const d = last || dragRef.current;
-      dragRef.current = null;
-      setDrag(null);
-      const finalPrice = d ? Number(d.price) : (isNew ? startPrice : null);
-      if (finalPrice != null && (isNew || Math.abs(finalPrice - startPrice) >= step / 2)) {
-        const next = roundTo(finalPrice, precisionRef.current);
-        if (next != null) {
-          if (kind === 'order') {
-            setPendingOrder(next);
-            // Bracket do Quantower é offset em ticks: move SL/TP junto com o preço.
-            const delta = next - startPrice;
-            setPending((p) => {
-              const n = { ...(p ?? {}) };
-              if (Number(slPrice) > 0) n.sl = roundTo(Number(slPrice) + delta, precisionRef.current);
-              if (Number(tpPrice) > 0) n.tp = roundTo(Number(tpPrice) + delta, precisionRef.current);
-              return n;
-            });
-            onSaveOrderPrice(next);
-          } else {
-            setPending((p) => ({ ...(p ?? {}), [kind]: next }));
-            setPhantom((p) => { const n = { ...p }; delete n[kind]; return n; });
-            onSaveLevels(kind === 'sl' ? { sl: next } : { tp: next });
-          }
-        }
-      }
+      if (commitDrag) commit();
     };
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
+
+    const onUp = (ev) => { if (ev.pointerId === pointerId) finish(true); };
+    const onCancel = (ev) => { if (ev.pointerId === pointerId) finish(true); };
+
+    dragSessionRef.current = { onMove, onUp, onCancel, el: target, pointerId };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onCancel);
+  };
+
+  const nudgeEditor = (ticks) => {
+    setEditor((s) => {
+      if (!s) return s;
+      const base = Number(String(s.value).replace(',', '.'));
+      if (!Number.isFinite(base)) return s;
+      const next = roundTo(base + ticks * step, precisionRef.current);
+      return next == null ? s : { ...s, value: String(next) };
+    });
+  };
+
+  const nudgeQty = (delta) => {
+    setEditor((s) => {
+      if (!s) return s;
+      const base = Number(String(s.qty).replace(',', '.')) || 0;
+      return { ...s, qty: String(Math.max(0, base + delta)) };
+    });
   };
 
   const sendDraft = async () => {
@@ -514,8 +574,24 @@ export default function PositionChart({ position, order, adapter, online, onClos
           ))}
           {slPrice == null && <button className="pc-period pc-add pc-add-sl" onClick={() => createLevel('sl')}>+ SL</button>}
           {tpPrice == null && <button className="pc-period pc-add pc-add-tp" onClick={() => createLevel('tp')}>+ TP</button>}
-          <span className="pc-levels">SL {slPrice != null ? fmtPrice(slPrice, precision) : '—'} · TP {tpPrice != null ? fmtPrice(tpPrice, precision) : '—'}</span>
-          <span className="pc-hint"><SlidersHorizontal size={12} /> arraste a ordem e SL/TP</span>
+          <div className="pc-chips">
+            {isOrder && onSaveOrderPrice && lines.entry != null && (
+              <button className="pc-chip pc-chip-order" onClick={() => openEditor('order')} title="Editar preço/quantidade da ordem" aria-label={`Editar ordem de ${fmtPrice(displayEntry, precision)}`}>
+                <Pencil size={11} /> {fmtPrice(displayEntry, precision)}
+              </button>
+            )}
+            {slPrice != null && onSaveLevels && (
+              <button className="pc-chip pc-chip-sl" onClick={() => openEditor('sl')} title="Editar stop loss" aria-label={`Editar stop loss de ${fmtPrice(slPrice, precision)}`}>
+                <Pencil size={11} /> SL {fmtPrice(slPrice, precision)}
+              </button>
+            )}
+            {tpPrice != null && onSaveLevels && (
+              <button className="pc-chip pc-chip-tp" onClick={() => openEditor('tp')} title="Editar take profit" aria-label={`Editar take profit de ${fmtPrice(tpPrice, precision)}`}>
+                <Pencil size={11} /> TP {fmtPrice(tpPrice, precision)}
+              </button>
+            )}
+          </div>
+          <span className="pc-hint"><SlidersHorizontal size={12} /> toque p/ editar · arraste p/ mover</span>
         </div>
 
         <div className="pc-chart" ref={wrapRef}>
@@ -588,29 +664,35 @@ export default function PositionChart({ position, order, adapter, online, onClos
                   <button className="pc-editor-x" onClick={() => setEditor(null)} aria-label="Cancelar edição"><X size={14} /></button>
                 </div>
                 {editor.kind === 'order' && (
-                  <label className="pc-editor-field">
+                  <div className="pc-editor-field">
                     <span>Quantidade</span>
-                    <input
-                      className="pc-input pc-editor-input"
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      value={editor.qty ?? ''}
-                      onChange={(e) => setEditor((s) => ({ ...s, qty: e.target.value }))}
-                      onFocus={(e) => e.target.select()}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') confirmEditor();
-                        if (e.key === 'Escape') setEditor(null);
-                      }}
-                      aria-label="Quantidade da ordem"
-                    />
-                  </label>
+                    <div className="pc-stepper">
+                      <button type="button" className="pc-step" onClick={() => nudgeQty(-1)} aria-label="Diminuir quantidade">−</button>
+                      <input
+                        className="pc-input pc-editor-input"
+                        type="number"
+                        inputMode="decimal"
+                        min="0"
+                        step="0.01"
+                        value={editor.qty ?? ''}
+                        onChange={(e) => setEditor((s) => ({ ...s, qty: e.target.value }))}
+                        onFocus={(e) => e.target.select()}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') confirmEditor();
+                          if (e.key === 'Escape') setEditor(null);
+                        }}
+                        aria-label="Quantidade da ordem"
+                      />
+                      <button type="button" className="pc-step" onClick={() => nudgeQty(1)} aria-label="Aumentar quantidade">+</button>
+                    </div>
+                  </div>
                 )}
-                <label className="pc-editor-field">
+                <div className="pc-editor-field">
                   <span>{editor.kind === 'order' ? (orderIsStop ? 'Gatilho' : 'Preço') : 'Preço'}</span>
                   <input
                     className="pc-input pc-editor-input"
                     type="number"
+                    inputMode="decimal"
                     step="0.00001"
                     autoFocus
                     value={editor.value}
@@ -622,7 +704,13 @@ export default function PositionChart({ position, order, adapter, online, onClos
                     }}
                     aria-label={editorLabel}
                   />
-                </label>
+                  <div className="pc-nudge">
+                    <button type="button" onClick={() => nudgeEditor(-10)} aria-label="Diminuir 10 ticks">−10</button>
+                    <button type="button" onClick={() => nudgeEditor(-1)} aria-label="Diminuir 1 tick">−1</button>
+                    <button type="button" onClick={() => nudgeEditor(1)} aria-label="Aumentar 1 tick">+1</button>
+                    <button type="button" onClick={() => nudgeEditor(10)} aria-label="Aumentar 10 ticks">+10</button>
+                  </div>
+                </div>
                 <div className="pc-editor-actions">
                   <button className="pc-send" onClick={confirmEditor}>Salvar</button>
                   <button className="pc-editor-cancel" onClick={() => setEditor(null)}>Cancelar</button>
@@ -684,8 +772,17 @@ const PC_CSS = `
 .pc-add { font-weight: 800; }
 .pc-add-sl { color: #ff8b84; border-color: rgba(231,76,60,0.45); }
 .pc-add-tp { color: #7bed9f; border-color: rgba(46,204,113,0.45); }
-.pc-levels { margin-left: auto; font-size: 11px; font-weight: 700; color: var(--text, #e7eaf0); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pc-chips { margin-left: auto; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.pc-chip { display: inline-flex; align-items: center; gap: 4px; min-height: 28px; padding: 3px 9px; border-radius: 8px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.16); color: var(--text, #e7eaf0); font-size: 11px; font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; cursor: pointer; }
+.pc-chip:active { filter: brightness(1.2); }
+.pc-chip-order { color: #fff3c4; border-color: rgba(225,177,44,0.55); background: rgba(225,177,44,0.14); }
+.pc-chip-sl { color: #ffd7d4; border-color: rgba(231,76,60,0.55); background: rgba(231,76,60,0.13); }
+.pc-chip-tp { color: #c9ffdf; border-color: rgba(46,204,113,0.55); background: rgba(46,204,113,0.12); }
 .pc-hint { margin-left: 10px; display: inline-flex; align-items: center; gap: 5px; color: var(--muted, #a1a7b3); font-size: 10px; }
+.pc-stepper { display: flex; align-items: center; gap: 6px; }
+.pc-step { flex: 0 0 auto; width: 40px; height: 38px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.14); background: rgba(255,255,255,0.06); color: var(--text, #e7eaf0); font-size: 17px; font-weight: 700; cursor: pointer; }
+.pc-nudge { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; margin-top: 2px; }
+.pc-nudge button { min-height: 34px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.12); background: rgba(255,255,255,0.05); color: var(--text, #e7eaf0); font-size: 12px; font-weight: 700; cursor: pointer; font-variant-numeric: tabular-nums; }
 .pc-chart { position: relative; flex: 1; min-height: 240px; }
 .pc-lines { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 3; }
 .pc-guide { position: absolute; left: 0; height: 1px; margin-top: 0; display: flex; align-items: center; }
@@ -693,8 +790,9 @@ const PC_CSS = `
 .pc-guide-entry { background: rgba(180,180,180,0.6); border-top: 1px dashed rgba(180,180,180,0.8); }
 .pc-guide-tag { position: absolute; right: 4px; transform: translateY(-14px); font-size: 9px; color: #cfe6ff; background: rgba(15,19,27,0.85); padding: 1px 5px; border-radius: 4px; border: 1px solid rgba(255,255,255,0.1); white-space: nowrap; }
 .pc-guide-entry .pc-guide-tag { color: var(--muted, #a1a7b3); }
-.pc-level { position: absolute; left: 0; height: 18px; margin-top: -9px; display: flex; align-items: center; pointer-events: auto; cursor: ns-resize; touch-action: none; }
-.pc-level::before { content: ''; position: absolute; left: 0; right: 0; height: 1px; }
+.pc-level { position: absolute; left: 0; height: 18px; margin-top: -9px; display: flex; align-items: center; pointer-events: auto; cursor: ns-resize; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+.pc-level:focus-visible { outline: 2px solid rgba(124,92,255,0.9); outline-offset: 2px; }
+.pc-level::before { content: ''; position: absolute; left: 0; right: 0; top: 50%; height: 1px; transform: translateY(-50%); }
 .pc-level-sl::before { background: rgba(255,90,100,0.95); box-shadow: 0 0 8px rgba(231,76,60,0.5); }
 .pc-level-tp::before { background: rgba(80,220,140,0.95); box-shadow: 0 0 8px rgba(46,204,113,0.5); }
 .pc-level-order::before { background: rgba(240,190,60,0.95); box-shadow: 0 0 8px rgba(225,177,44,0.5); }
@@ -724,9 +822,22 @@ const PC_CSS = `
 .pc-editor-input { width: 100%; font-size: 15px; font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; }
 .pc-editor-actions { display: flex; justify-content: flex-end; gap: 6px; }
 .pc-editor-cancel { min-height: 34px; padding: 6px 12px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.12); background: rgba(255,255,255,0.04); color: var(--text, #e7eaf0); font-size: 12px; font-weight: 600; cursor: pointer; }
+@media (pointer: coarse) {
+  /* Alvo de toque maior: a linha continua 1px, mas a área arrastável vira 44px. */
+  .pc-level { height: 44px; margin-top: -22px; }
+  .pc-level::before { height: 2px; }
+  .pc-level-tag { font-size: 11px; padding: 4px 8px; }
+  .pc-chip { min-height: 34px; padding: 5px 11px; font-size: 12px; }
+  .pc-nudge button, .pc-step { min-height: 44px; }
+}
 @media (max-width: 640px) {
   .pc-backdrop { padding: 0; }
   .pc-panel { width: 100%; height: 100%; border-radius: 0; }
-  .pc-hint { display: none; }
+  .pc-hint { margin-left: 0; width: 100%; }
+  /* Teclado do celular cobre a metade de baixo: editor fica no topo do gráfico. */
+  .pc-editor { top: 8px !important; left: 50%; transform: translateX(-50%); width: calc(100% - 24px); max-height: calc(100% - 16px); overflow-y: auto; }
+  .pc-editor-input { font-size: 16px; }
+  .pc-step { width: 44px; height: 44px; }
+  .pc-nudge button { min-height: 44px; }
 }
 `;
