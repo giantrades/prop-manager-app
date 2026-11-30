@@ -53,7 +53,7 @@ function fmtBarTime(t, period) {
   return d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
 }
 
-export default function PositionChart({ position, order, adapter, online, onClose, onRefresh, onSaveLevels, onPlaceOrder }) {
+export default function PositionChart({ position, order, adapter, online, onClose, onRefresh, onSaveLevels, onSaveOrderPrice, onPlaceOrder }) {
   const isOrder = !position && !!order;
   const symbol = String(position?.symbol ?? order?.symbol ?? '').toUpperCase();
   const long = isLongSide(position?.side ?? order?.side);
