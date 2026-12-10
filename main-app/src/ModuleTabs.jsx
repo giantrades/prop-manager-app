@@ -24,21 +24,23 @@ export default function ModuleTabs({ module: moduleId }) {
   }, [mod]);
   if (!mod || mod.children.length <= 1) return null;
   return (
-    <nav className="ws-tabs" aria-label={`Seções de ${mod.label}`}>
-      {mod.children.map(({ to, label, end }) => (
-        <NavLink
-          key={to}
-          to={to}
-          end={end}
-          className={({ isActive }) => `ws-tab${isActive ? ' active' : ''}`}
-          onMouseEnter={() => prefetchPage(to)}
-          onFocus={() => prefetchPage(to)}
-        >
-          {label}
-          {liveCount > 0 && LIVE_ROUTES.includes(to) && (
-            <span className="ws-tab-dot" title={`${liveCount} posição(ões) aberta(s)`} aria-label={`${liveCount} posição(ões) aberta(s)`} />
-          )}
-        </NavLink>
+    <nav className={`ws-tabs${mod.children.length > 6 ? ' ws-tabs-many' : ''}`} aria-label={`Seções de ${mod.label}`}>
+      {mod.children.map(({ to, label, end, group }, i) => (
+        <React.Fragment key={to}>
+          {group && i > 0 && <span className="ws-tab-group">{group}</span>}
+          <NavLink
+            to={to}
+            end={end}
+            className={({ isActive }) => `ws-tab${isActive ? ' active' : ''}`}
+            onMouseEnter={() => prefetchPage(to)}
+            onFocus={() => prefetchPage(to)}
+          >
+            {label}
+            {liveCount > 0 && LIVE_ROUTES.includes(to) && (
+              <span className="ws-tab-dot" title={`${liveCount} posição(ões) aberta(s)`} aria-label={`${liveCount} posição(ões) aberta(s)`} />
+            )}
+          </NavLink>
+        </React.Fragment>
       ))}
     </nav>
   );

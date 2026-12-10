@@ -556,6 +556,38 @@ a {
   border-radius: 50%;
 }
 
+/* Notificações — sino único no rodapé (antes tinha outro sino + pílula dentro). */
+.sb-notif-item {
+  width: 100%;
+  padding: 0;
+  overflow: visible;
+  font-family: inherit;
+  text-align: left;
+  color: var(--sb-muted-txt);
+}
+.sb-notif-badge {
+  position: absolute;
+  top: 2px;
+  right: 1px;
+  z-index: 1;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--red, #e74c3c);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 16px;
+  text-align: center;
+  box-shadow: 0 0 0 2px var(--sb-bg);
+}
+.sb-footer-label {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text);
+}
+
 .sb-footer-content {
   display: flex;
   align-items: center;

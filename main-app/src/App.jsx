@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from "react";
-import { Routes, Route, useNavigate } from "react-router-dom";
+import { Routes, Route, useNavigate, Navigate } from "react-router-dom";
 import { useFinance, useCurrency } from "@apps/state";
 import { useToast } from "@apps/ui/Toast";
 import { setDisplayCurrency } from "@apps/ui/currency";
@@ -92,21 +92,19 @@ const ReportsPage = lazyRetry(pageLoaders['/reports']);
 const MarketDashboardPage = lazyRetry(pageLoaders['/market']);
 const MarketHeatmapPage = lazyRetry(pageLoaders['/market/heatmap']);
 const MarketBreadthPage = lazyRetry(pageLoaders['/market/breadth']);
-const MarketThemesPage = lazyRetry(pageLoaders['/market/themes']);
-const MarketFactorsPage = lazyRetry(pageLoaders['/market/factors']);
-const MarketEtfMapPage = lazyRetry(pageLoaders['/market/etf-map']);
 const MarketMoversPage = lazyRetry(pageLoaders['/market/movers']);
-const MacroCrossAssetPage = lazyRetry(pageLoaders['/macro']);
+const MacroDashboardPage = lazyRetry(pageLoaders['/macro']);
+const MacroNewsPage = lazyRetry(pageLoaders['/macro/news']);
 const MacroSessionTapePage = lazyRetry(pageLoaders['/macro/session-tape']);
+const MacroCryptoPage = lazyRetry(pageLoaders['/macro/crypto']);
 const MacroRatesPage = lazyRetry(pageLoaders['/macro/rates']);
 const MacroVolPage = lazyRetry(pageLoaders['/macro/vol']);
 const MacroCurvesPage = lazyRetry(pageLoaders['/macro/curves']);
 const MacroEventsPage = lazyRetry(pageLoaders['/macro/events']);
+const ScannerScreenerPage = lazyRetry(pageLoaders['/scanner']);
 const LiveSetupboardPage = lazyRetry(pageLoaders['/live']);
 const LiveIntradayBreadthPage = lazyRetry(pageLoaders['/live/intraday-breadth']);
 const LiveAlertsPage = lazyRetry(pageLoaders['/live/alerts']);
-const ScannerScreenerPage = lazyRetry(pageLoaders['/scanner']);
-const CryptoOverviewPage = lazyRetry(pageLoaders['/crypto']);
 
 function RouteFallback() {
   return (
@@ -316,12 +314,14 @@ export default function App() {
             <Route path="/market" element={<MarketDashboardPage />} />
             <Route path="/market/heatmap" element={<MarketHeatmapPage />} />
             <Route path="/market/breadth" element={<MarketBreadthPage />} />
-            <Route path="/market/themes" element={<MarketThemesPage />} />
-            <Route path="/market/factors" element={<MarketFactorsPage />} />
-            <Route path="/market/etf-map" element={<MarketEtfMapPage />} />
+            <Route path="/market/themes" element={<Navigate to="/market/breadth" replace />} />
+            <Route path="/market/factors" element={<Navigate to="/market/breadth" replace />} />
+            <Route path="/market/etf-map" element={<Navigate to="/market/heatmap" replace />} />
             <Route path="/market/movers" element={<MarketMoversPage />} />
-            <Route path="/macro" element={<MacroCrossAssetPage />} />
+            <Route path="/macro" element={<MacroDashboardPage />} />
+            <Route path="/macro/news" element={<MacroNewsPage />} />
             <Route path="/macro/session-tape" element={<MacroSessionTapePage />} />
+            <Route path="/macro/crypto" element={<MacroCryptoPage />} />
             <Route path="/macro/rates" element={<MacroRatesPage />} />
             <Route path="/macro/vol" element={<MacroVolPage />} />
             <Route path="/macro/curves" element={<MacroCurvesPage />} />
@@ -330,7 +330,7 @@ export default function App() {
             <Route path="/live/intraday-breadth" element={<LiveIntradayBreadthPage />} />
             <Route path="/live/alerts" element={<LiveAlertsPage />} />
             <Route path="/scanner" element={<ScannerScreenerPage />} />
-            <Route path="/crypto" element={<CryptoOverviewPage />} />
+            <Route path="/crypto" element={<Navigate to="/macro/crypto" replace />} />
             <Route path="/import" element={<DataPage />} />
             <Route path="/quantower" element={<QuantowerPage />} />
 

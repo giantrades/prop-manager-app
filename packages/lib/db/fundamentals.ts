@@ -202,7 +202,9 @@ export function getFundamentalsEndpoint(): string | null {
   } catch {
     /* noop */
   }
-  return null;
+  // Fallback: proxy Yahoo incluso no repo (sem chave). Funciona no Netlify; em `vite dev`
+  // a rota não existe e o status cai para "offline" (honesto, sem inventar dado).
+  return '/.netlify/functions/yahoo-fundamentals';
 }
 
 export function setFundamentalsEndpoint(url: string | null): void {

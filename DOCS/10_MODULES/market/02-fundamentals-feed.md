@@ -61,7 +61,12 @@
 
 ## 3. Como configurar (dentro do app)
 
-- **Produção/dev:** variável de ambiente do Vite
+- **Já existe um proxy incluso no repo (sem chave):**
+  `netlify/functions/yahoo-fundamentals.ts` → endpoint padrão
+  `/.netlify/functions/yahoo-fundamentals`. No Netlify, o deploy publica a Function
+  automaticamente. É **best-effort** (cookie+crumb do Yahoo); se o Yahoo bloquear, o app cai
+  para cache/“indisponível”.
+- **Para trocar de provedor (FMP/Finnhub/etc.):** aponte o endpoint para o **seu proxy**:
   ```text
   VITE_FUNDAMENTALS_ENDPOINT=https://seu-proxy.exemplo.com/fundamentals
   ```
@@ -71,17 +76,19 @@
   // remover:
   localStorage.removeItem('fundamentals:endpoint:v1')
   ```
-  O endpoint no `localStorage` tem prioridade sobre a env.
+  O endpoint no `localStorage` tem prioridade sobre a env e sobre o proxy padrão.
 
-- Cache local de **6h** (`fundamentals:cache:v1`). Sem endpoint, o app usa cache se existir.
+- Cache local de **6h** (`fundamentals:cache:v1`).
+
+- Ver também `03-feeds.md` (mapa de todos os feeds e o que é premium).
 
 ## 4. Opções de fonte (escolher 1)
 
-### A. Yahoo Finance via proxy serverless (sem chave)
-- Endpoint: `quoteSummary` ou `v7/finance/quote` (batch).
-- Exige fluxo de **cookie + crumb** (`fc.yahoo.com` → `v1/test/getcrumb`).
-- Grátis, mas **frágil** (pode bloquear IP de datacenter / mudar schema).
-- O proxy deve rodar no servidor (Netlify Function) e expor o contrato da seção 1.
+### A. Yahoo Finance via proxy serverless (sem chave) — ✅ implementado
+- `netlify/functions/yahoo-fundamentals.ts` usa `v7/finance/quote` (batch) com **cookie + crumb**
+  (`fc.yahoo.com` → `v1/test/getcrumb`).
+- Grátis, mas **frágil** (pode bloquear IP de datacenter / mudar schema); devolve 502 em falha.
+- Já é o endpoint padrão do app.
 
 ### B. Finnhub (free tier, com chave)
 - `https://finnhub.io/api/v1/quote` (preço) e `stock/metric?metric=all` (fundamentos).

@@ -39,7 +39,7 @@ export default function MacroEventsPage() {
       <div className="cmd-page-head">
         <h1 className="cmd-page-title">Macro</h1>
       </div>
-      <ModuleTabs module="macro" />
+      <ModuleTabs module="market" />
 
       {error && events.length === 0 ? (
         <ActionableError error={error} onRetry={() => load(true)} label="o calendário econômico" />

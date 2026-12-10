@@ -19,12 +19,9 @@
 
 | Área | Rota | O que faz |
 |---|---|---|
-| Environment | `/market` | Painel cross-asset (índices, setores, juros, FX, commodities, cripto) + apetite a risco + breadth |
-| Heatmap | `/market/heatmap` | Treemap setorial (S&P-like): tamanho ≈ cap, cor = variação do dia |
-| Breadth | `/market/breadth` | Amplitude: adv/dec, linha A/D, distribuição das variações, volume up/down, breadth por setor |
-| Themes | `/market/themes` | Cestas temáticas pontuadas (semis, biotech, quantum, nuclear, defense…) |
-| Factors | `/market/factors` | Cestas de estilo/fator via ETFs (Growth, Value, Momentum, Quality, Size, Low Vol, Dividend, Equal) |
-| ETF map | `/market/etf-map` | Treemap de ETFs por categoria (AUM ≈ tamanho, cor = variação) |
+| Environment | `/market` | Painel cross-asset por grupos + leitura do dia + regime de risco |
+| Heatmap | `/market/heatmap` | **Seletor**: Setores (treemap cap), ETFs (AUM), Temas e Fatores (treemap de cestas) |
+| Breadth | `/market/breadth` | **Hub de amplitude**: adv/dec, linha A/D, distribuição, volume, breadth por setor + Temas + Fatores |
 | Movers | `/market/movers` | Maiores altas/baixas, mais negociadas (volume) e movimentos incomuns |
 
 ## O que já existe (✅)
@@ -39,9 +36,10 @@
     `buildBreadth`, `buildBreadthDetail`, `buildMovers`, `buildThemes`, `buildFactors`, `buildEtfMap`.
 - **Proxy** `netlify/functions/yahoo-quote.ts` — modo BATCH (`?symbols=&range=&interval=`)
   além do SINGLE legado; concorrência limitada (10) e cache CDN.
-- **UI** `packages/ui/market/`: `MarketOverview`, `MarketHeatmap`, `MarketBreadth`,
-  `MarketBaskets` (Themes/Factors), `MarketEtfMap`, `MarketMovers`, `Sparkline`, `treemap.ts`
+- **UI** `packages/ui/market/`: `MarketOverview`, `MarketHeatmap`, `MarketEtfMap`,
+  `MarketBasketHeatmap`, `MarketBreadthHub`, `MarketMovers`, `Sparkline`, `treemap.ts`
   (`squarify`), `useElementWidth.ts`, `marketUi.ts` (formatters/cores/CSS).
+  As abas antigas `themes`/`factors`/`etf-map` foram absorvidas (redirects).
 - **Containers** `main-app/src/pages/market/*` + hook `main-app/src/useMarketData.js` (SWR por
   chave + auto-refresh 60s, pausa com aba oculta; 1 fetch compartilhado).
 
@@ -52,8 +50,10 @@
 
 | Área | Rota | O que faz |
 |---|---|---|
-| Cross-asset | `/macro` | Desempenho normalizado (base 100, 1 mês) de índices, commodities, FX, juros, crédito e cripto |
+| Dashboard | `/macro` | Tela principal: leitura do dia, pulso de risco, alertas, grupos cross-asset com sparkline, breadth intraday e movers |
+| News | `/macro/news` | Notícias curadas por importância (keywords + fonte + recência), filtros por tópico/importância/busca |
 | Session tape | `/macro/session-tape` | Intraday (barras de 5 min) normalizado no open da sessão |
+| Crypto | `/macro/crypto` | Painel cripto (majors) com KPIs, tiles e tabela |
 | Rates & liquidity | `/macro/rates` | Yields do Treasury + ETFs de duration/crédito + stress de crédito (HY vs Treasury) |
 | Vol regime | `/macro/vol` | VIX + estrutura a termo (9D/VIX/3M/6M), contango/backwardation e regime |
 | Curves | `/macro/curves` | Curva US Treasury (3M/5Y/10Y/30Y) + spreads 10y−3m / 30y−10y / 10y−5y |
@@ -63,32 +63,28 @@
   `SESSION_TAPE`, `RATE_ROWS`, `YIELD_POINTS` + builders puros `buildCrossAssetSeries`
   (normaliza base 100, forward-fill, granularidade `day`/`5m`), `buildYieldCurve`,
   `buildYieldSpreads`, `buildRatesLiquidity`, `buildCreditStress`, `buildVolRegime`.
-- **UI** `packages/ui/market/`: `MacroCrossAsset` (recharts multi-linha; reusado por
-  Cross-asset e Session tape), `MacroRates`, `MacroVol`, `MacroCurves`, `MacroEvents`.
-- **Containers** `main-app/src/pages/macro/*`; fetch compartilhado pelas chaves `macro`
-  (range `1mo`/`1d`) e `macro-session` (range `1d`/`5m`).
+- **UI** `packages/ui/market/`: `MacroDashboard` (tela principal), `MacroNews`,
+  `CryptoOverview`, `MacroCrossAsset` (Session tape), `MacroRates`, `MacroVol`,
+  `MacroCurves`, `MacroEvents`.
+- **Containers** `main-app/src/pages/macro/*` (+ `pages/crypto/CryptoOverviewPage.jsx`);
+  fetch compartilhado pelas chaves `macro` (range `1mo`/`1d`) e `macro-session`
+  (range `1d`/`5m`); notícias por `useNews`.
+- **Dashboard** `packages/lib/db/macroDashboard.ts` — `buildMacroDashboard`, `buildMacroSummary`,
+  `buildMacroPulse`, `buildMacroMovers`. Absorve o antigo **Live** (`buildAlerts` +
+  `buildIntradayBreadth` de `marketLive.ts`) e o antigo **Crypto** (aba própria).
 - **Limitações (honestas):** sem FRED (chave) — juros vêm dos yields do Yahoo; sem 2Y no
   feed grátis (curva usa 3M/5Y/10Y/30Y); **Crypto positioning / COT** exigem fonte paga e
   ficaram de fora (não inventamos dado).
 
-## Live (módulo próprio — ✅)
+## Live (absorvido pelo Macro — ✅)
 
-> Âncora própria (`live`). Mesmo motor de fetch/hook. Não faz **dealer gamma** (exige feed de
-> opções) — fica de fora para não inventar dado.
-
-| Área | Rota | O que faz |
-|---|---|---|
-| Setupboard | `/live` | Regime agregado: trend (SPY vs SMA20), breadth setorial, vol, crédito, juros, dólar → score RISK-ON/NEUTRAL/RISK-OFF |
-| Intraday breadth | `/live/intraday-breadth` | % de instrumentos acima do open da sessão (barras 5 min), adv/dec e barras por instrumento |
-| Alerts | `/live/alerts` | Alertas objetivos: vol spike, breadth thrust, curva invertida, estresse de crédito, movimento de BTC, dólar forte |
-
-- **Motor** `packages/lib/db/marketLive.ts` — universos `LIVE_SYMBOLS` (diário, inclui setores,
-  VIX/VIX3M, crédito, juros, FX, commodities, cripto) e `LIVE_BREADTH` (intraday) + builders
-  puros `sma`, `sessionChangePct`, `buildSetupboard`, `buildIntradayBreadth`, `buildAlerts`.
-- **UI** `packages/ui/market/`: `LiveSetupboard`, `LiveIntradayBreadth`, `LiveAlerts`.
-- **Containers** `main-app/src/pages/live/*`; fetch compartilhado pelas chaves `live`
-  (range `1mo`/`1d`) e `live-intraday` (range `1d`/`5m`).
-- **Alertas são regras objetivas** sobre o feed (não notícia nem recomendação).
+> A âncora `live` foi **removida**: Setupboard virou o **pulso/leitura do dia**, Intraday
+> breadth virou a seção **Sessão (intraday)** e Alerts virou a seção **Alertas objetivos**
+> no dashboard `/macro`. Reduz abas e junta "o que está acontecendo agora" num só lugar.
+>
+> O motor `packages/lib/db/marketLive.ts` continua: `sma`, `sessionChangePct`,
+> `buildSetupboard`, `buildIntradayBreadth`, `buildAlerts` (usado pelo Macro).
+> Rotas antigas `/live*` redirecionam para `/macro`.
 
 ## Scanner (módulo próprio — ✅)
 
@@ -130,26 +126,21 @@
 - **Limitação honesta:** o feed grátis (Yahoo) não traz open/gap/RVOL por barra; o universo é
   o rastreado (S&P-like + setores + cestas), não a bolsa inteira.
 
-## Crypto (módulo próprio — ✅)
+## Crypto (absorvido pelo Macro — ✅)
 
-> Âncora `crypto`. Majors via Yahoo (`BTC-USD` etc.) pelo mesmo `fetchMarketQuotes`.
+> A aba agora é **Macro → Crypto** (`/macro/crypto`); a âncora `crypto` foi removida.
+> Motor `packages/lib/db/marketCrypto.ts` (`CRYPTO_MAJORS`/`buildCryptoBoard`) e UI
+> `CryptoOverview.tsx` continuam. Rota antiga `/crypto` redireciona.
 
-| Área | Rota | O que faz |
-|---|---|---|
-| Overview | `/crypto` | KPIs (BTC/ETH, adv/dec, média), tiles com sparkline e tabela de majors |
+## Roadmap (próximos passos)
 
-- **Motor** `packages/lib/db/marketCrypto.ts` — `CRYPTO_MAJORS`/`CRYPTO_SYMBOLS` +
-  `buildCryptoBoard` (adv/dec/estáveis, média, séries p/ sparkline).
-- **UI** `packages/ui/market/CryptoOverview.tsx`. Container `main-app/src/pages/crypto/CryptoOverviewPage.jsx`.
-- **Limitação:** sem dominância global / market cap agregado (exigiria API global do CoinGecko).
-
-## Roadmap (próximas abas — imagens do dono)
-
-1. **Options** — reusa `options.ts` (já existe no módulo Trading) — link/camada no Market.
-2. **Live plus** (opcional) — Dealer gamma (exige feed de opções) e alertas com notificação.
-3. **Macro plus** (opcional) — Crypto positioning/COT e FRED se/quando houver chave.
-4. **Integrações** (opcional) — alertas de preço de posições (`getFiredAlerts`) na aba Live,
-   toast de disparo e overlay "meus ativos" no Market/Scanner.
+1. **Options** — reusa `options.ts` (módulo Trading) — link/camada no Macro/Market.
+2. **Feeds self-implementáveis** — FRED CSV (liquidez), CFTC COT, Treasury oficial, SEC EDGAR.
+3. **Live plus** (opcional) — Dealer gamma (feed de opções) e alertas com toast.
+4. **Integrações** — alertas de preço de posições (`getFiredAlerts`) no Macro (Alerts) e
+   overlay "meus ativos" no Market/Scanner.
+5. **Feeds premium** — B3 tempo real, opções/gregas, fundamentos com estimates, notícias
+   low-latency (ver `03-feeds.md`).
 
 ## Fórmulas / regras
 
@@ -171,6 +162,9 @@ forward-fill, granularidade `5m`), `buildYieldCurve`/`buildYieldSpreads` (invers
 `buildRatesLiquidity`, `buildCreditStress`, `buildVolRegime` (contango/backwardation).
 `packages/lib/db/__tests__/marketLive.test.ts` — `sma`, `sessionChangePct`, `buildSetupboard`
 (RISK-ON/RISK-OFF/NEUTRAL), `buildIntradayBreadth`, `buildAlerts` (disparo e mercado calmo).
+`packages/lib/db/__tests__/macroDashboard.test.ts` — `buildMacroDashboard` (grupos/yields),
+`buildMacroSummary` (bp de juros), `buildMacroPulse` (RISK-ON/OFF) e `buildMacroMovers`.
+`packages/lib/db/__tests__/news.test.ts` — score/dedupe/ranking da curadoria e cliente do feed.
 `packages/lib/db/__tests__/marketScanner.test.ts` — `buildScreener` (universos, filtros de
 direção/variação/preço/volume/setor/busca, ordenação/limite, métricas de 5d, `withData`,
 integração com a DSL), `applyPreset` e `buildCryptoBoard` (adv/dec/média).

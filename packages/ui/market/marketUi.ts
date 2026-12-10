@@ -235,6 +235,44 @@ export const MARKET_CSS = `
 .mk-cf-form { display: grid; grid-template-columns: 1fr 2fr auto; gap: 8px; margin-top: 8px; align-items: end; }
 .mk-icon-btn { background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.1); border-radius: 8px; color: var(--muted, #a1a7b3); cursor: pointer; padding: 7px 9px; display: inline-flex; align-items: center; }
 .mk-icon-btn:hover { color: var(--red, #e74c3c); border-color: rgba(231,76,60,0.45); }
+
+/* News */
+.mk-news { display: flex; flex-direction: column; }
+.mk-news-item { display: grid; grid-template-columns: auto 1fr; gap: 10px; padding: 10px 4px; border-bottom: 1px solid rgba(255,255,255,0.05); align-items: start; }
+.mk-news-item:last-child { border-bottom: none; }
+.mk-news-body { min-width: 0; }
+.mk-news-title { color: var(--text, #e7eaf0); font-weight: 700; font-size: 13px; text-decoration: none; line-height: 1.35; }
+.mk-news-title:hover { text-decoration: underline; }
+.mk-news-summary { margin: 4px 0 0; color: var(--muted, #a1a7b3); font-size: 12px; line-height: 1.45; }
+.mk-news-meta { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; font-size: 11px; color: var(--muted, #a1a7b3); }
+
+/* Macro dashboard */
+.mk-pulse { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.mk-pulse-chip { display: flex; align-items: center; gap: 6px; border: 1px solid rgba(255,255,255,0.1); border-radius: 999px; padding: 5px 11px; font-size: 11.5px; font-weight: 700; background: rgba(255,255,255,0.03); }
+.mk-pulse-chip.pos { border-color: rgba(46,204,113,0.4); color: var(--green, #2ecc71); }
+.mk-pulse-chip.neg { border-color: rgba(231,76,60,0.4); color: var(--red, #e74c3c); }
+.mk-pulse-chip.neu { color: var(--muted, #a1a7b3); }
+.mk-group-hint { color: var(--muted, #a1a7b3); font-weight: 500; }
+.mk-summary { display: flex; flex-direction: column; gap: 5px; }
+.mk-summary-line { display: flex; gap: 8px; align-items: baseline; font-size: 12.5px; line-height: 1.45; }
+.mk-summary-dot { width: 7px; height: 7px; border-radius: 50%; flex: 0 0 auto; margin-top: 5px; }
+.mk-asset-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(155px, 1fr)); gap: 10px; }
+.mk-asset-card { border: 1px solid rgba(255,255,255,0.08); border-radius: 10px; background: rgba(255,255,255,0.02); padding: 10px 12px; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.mk-asset-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.mk-asset-label { font-size: 11.5px; color: var(--muted, #a1a7b3); font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mk-asset-sym { font-size: 9.5px; color: var(--muted, #a1a7b3); opacity: 0.8; }
+.mk-asset-price { font-size: 1.05rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+.mk-macro-movers { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; }
+.mk-macro-mover-row { display: flex; justify-content: space-between; gap: 8px; padding: 4px 0; border-bottom: 1px solid rgba(255,255,255,0.04); font-size: 12px; }
+.mk-macro-mover-row:last-child { border-bottom: none; }
+
+/* Basket heatmap (temas/fatores) */
+.mk-bh-tile { position: absolute; overflow: hidden; border-radius: 4px; padding: 4px 6px; display: flex; flex-direction: column; gap: 1px; color: var(--text, #e7eaf0); }
+.mk-bh-label { font-size: 10px; font-weight: 800; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mk-bh-pct { font-size: 12px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.mk-bh-meta { font-size: 9px; opacity: 0.9; }
+.mk-bh-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 8px; }
+.mk-bh-mini { border: 1px solid rgba(255,255,255,0.08); border-radius: 8px; padding: 8px 10px; background: rgba(255,255,255,0.02); display: flex; flex-direction: column; gap: 4px; }
 .mk-rules-error { color: var(--red, #e74c3c); font-size: 11.5px; margin-top: 4px; }
 .mk-help { margin-top: 8px; background: rgba(255,255,255,0.02); border: 1px solid rgba(255,255,255,0.08); border-radius: 8px; padding: 8px 10px; font-size: 12px; }
 .mk-help summary { cursor: pointer; font-weight: 700; color: var(--text, #e7eaf0); }

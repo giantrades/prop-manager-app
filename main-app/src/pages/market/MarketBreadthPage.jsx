@@ -1,10 +1,15 @@
-// MARKET — Breadth (container). Calcula `buildBreadthDetail` e renderiza.
+// MARKET — Breadth Hub (container). Amplitude + temas + fatores numa página só.
 import React, { useMemo } from 'react';
 import ModuleTabs from '../../ModuleTabs';
 import useMarketData from '../../useMarketData';
-import MarketBreadth from '@apps/ui/market/MarketBreadth';
+import MarketBreadthHub from '@apps/ui/market/MarketBreadthHub';
 import { DashSkeleton, ActionableError } from '@apps/ui/DataState';
-import { MARKET_FULL_SYMBOLS, buildBreadthDetail } from '@apps/lib/db';
+import {
+  MARKET_FULL_SYMBOLS,
+  buildBreadthDetail,
+  buildThemes,
+  buildFactors,
+} from '@apps/lib/db';
 
 export default function MarketBreadthPage() {
   const { quotes, loading, error, at, stale, reload } = useMarketData('market', MARKET_FULL_SYMBOLS, {
@@ -13,7 +18,11 @@ export default function MarketBreadthPage() {
     autoRefreshMs: 60000,
   });
 
-  const breadth = useMemo(() => (quotes ? buildBreadthDetail(quotes) : null), [quotes]);
+  const data = useMemo(() => (quotes ? {
+    breadth: buildBreadthDetail(quotes),
+    themes: buildThemes(quotes),
+    factors: buildFactors(quotes),
+  } : null), [quotes]);
 
   return (
     <div className="cmd-page">
@@ -24,10 +33,19 @@ export default function MarketBreadthPage() {
 
       {error && (!quotes || quotes.size === 0) ? (
         <ActionableError error={error} onRetry={reload} label="o breadth" />
-      ) : !breadth ? (
-        <DashSkeleton cards={4} widgets={2} />
+      ) : !data ? (
+        <DashSkeleton cards={1} widgets={1} />
       ) : (
-        <MarketBreadth breadth={breadth} at={at} loading={loading} stale={stale} error={error} onRefresh={reload} />
+        <MarketBreadthHub
+          breadth={data.breadth}
+          themes={data.themes}
+          factors={data.factors}
+          at={at}
+          loading={loading}
+          stale={stale}
+          error={error}
+          onRefresh={reload}
+        />
       )}
     </div>
   );

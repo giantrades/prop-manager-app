@@ -4,7 +4,6 @@ import { useCurrency, useCommandSnapshot, useFinance } from "@apps/state";
 import { useToast } from "@apps/ui/Toast";
 import { useDrive } from "@apps/state/DriveContext";
 import { usePlatform } from "@apps/state/usePlatform";
-import AlertsBadge from "@apps/ui/AlertsBadge";
 import NotificationsDrawer from "@apps/ui/NotificationsDrawer";
 import useReadNotifications from "./useReadNotifications";
 import { MODULES } from "./navConfig";
@@ -335,15 +334,27 @@ export default function Navbar({ isPinned, onTogglePin }) {
 
         {/* ── Footer ── */}
         <div className="sb-footer">
-          {/* Alertas (Action Center) */}
-          <div className="sb-footer-item" title={!isExpanded ? "Ações em aberto" : undefined}>
-            <div className="sb-footer-icon" style={{ fontSize: 13 }}>
-              <Bell size={18} strokeWidth={1.75} />
-            </div>
-            <div className="sb-footer-content">
-              <AlertsBadge count={alertCount} onClick={() => setNotifOpen(true)} label="Notificações" />
-            </div>
-          </div>
+          {/* Alertas (Action Center) — sino único com contador (sem pílula aninhada) */}
+          <button
+            type="button"
+            className="sb-footer-item sb-notif-item"
+            onClick={() => setNotifOpen(true)}
+            title={!isExpanded ? "Notificações" : undefined}
+            aria-label={alertCount > 0 ? `Notificações: ${alertCount} em aberto` : 'Notificações'}
+            aria-haspopup="true"
+          >
+            <span className="sb-footer-icon sb-notif-icon">
+              <Bell size={18} strokeWidth={1.75} aria-hidden="true" />
+              {alertCount > 0 && (
+                <span className="sb-notif-badge" aria-hidden="true">
+                  {alertCount > 99 ? '99+' : alertCount}
+                </span>
+              )}
+            </span>
+            <span className="sb-footer-content">
+              <span className="sb-footer-label">Notificações</span>
+            </span>
+          </button>
 
           {/* Platform Status */}
           <div

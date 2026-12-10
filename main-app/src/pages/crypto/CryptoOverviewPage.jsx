@@ -20,7 +20,7 @@ export default function CryptoOverviewPage() {
       <div className="cmd-page-head">
         <h1 className="cmd-page-title">Crypto</h1>
       </div>
-      <ModuleTabs module="crypto" />
+      <ModuleTabs module="market" />
 
       {error && (!quotes || quotes.size === 0) ? (
         <ActionableError error={error} onRetry={reload} label="o painel cripto" />

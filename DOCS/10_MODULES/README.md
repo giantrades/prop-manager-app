@@ -31,6 +31,8 @@ DOCS/10_MODULES/
     00-spec.md                     <- Terminal de mercado: Market + Macro + Live + Scanner + Crypto. VERTICAL SLICE EXECUTADO
     01-scanner-rules.md            <- Linguagem de regras do Scanner (DSL) + campos/operadores/custom
     02-fundamentals-feed.md        <- Contrato do feed externo de fundamentos/earnings (o que configurar)
+    03-feeds.md                    <- Mapa de feeds: status, custo, premium e o que falta decidir
+    04-news.md                     <- News: curadoria por importância, fontes RSS e Financial Juice
 ```
 
 > O mapa de código (rota → container → UI → motor) vive em `DOCS/11_PAGE_MAP.md`.

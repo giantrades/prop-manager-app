@@ -20,7 +20,7 @@ export default function LiveSetupboardPage() {
       <div className="cmd-page-head">
         <h1 className="cmd-page-title">Live</h1>
       </div>
-      <ModuleTabs module="live" />
+      <ModuleTabs module="scanner" />
 
       {error && (!quotes || quotes.size === 0) ? (
         <ActionableError error={error} onRetry={reload} label="o setupboard" />

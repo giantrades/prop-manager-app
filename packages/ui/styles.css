@@ -4893,6 +4893,22 @@ select.payouts-input {
 }
 .cmd-page .ws-tabs .ws-tab { display: inline-flex; align-items: center; gap: 6px; }
 .cmd-page .ws-tabs .ws-tab:hover { background: var(--soft); color: var(--text); }
+/* Separador de grupo nas abas (ex.: Market junta Mercado + Macro+Crypto). */
+.cmd-page .ws-tabs .ws-tab-group {
+  display: inline-flex; align-items: center; align-self: center;
+  padding-left: 10px; margin-left: 2px;
+  border-left: 1px solid var(--border, rgba(255,255,255,0.12));
+  font-size: 10px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase;
+  color: var(--muted); opacity: 0.8;
+}
+/* Barra com muitas abas (Market): no mobile vira rolagem horizontal, sem 5 linhas. */
+@media (max-width: 719px) {
+  .cmd-page .ws-tabs.ws-tabs-many {
+    flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden;
+    padding-bottom: 4px; scrollbar-width: thin; -webkit-overflow-scrolling: touch;
+  }
+  .cmd-page .ws-tabs.ws-tabs-many .ws-tab { flex-shrink: 0; }
+}
 /* Bolinha verde nas abas que têm posições abertas (live-positions/journal). */
 .ws-tab-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green, #2ecc71); box-shadow: 0 0 6px rgba(46,204,113,0.85); flex-shrink: 0; }
 /* Bolinha verde na sidebar (módulo Trading) quando há posições abertas. */
