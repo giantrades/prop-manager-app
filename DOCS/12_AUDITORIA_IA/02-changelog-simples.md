@@ -230,5 +230,9 @@
   para na manutenção, ação para no overnight; cripto sem pausa ancora em 00:00 UTC). O botão
   `VWAP` no topo liga/desliga e mostra o valor atual; se o feed não manda volume, ele fica
   desabilitado com o motivo no tooltip. No diário a VWAP é uma só, acumulada da janela.
-  **No forex a linha fica verde neon**: ali o volume é *tick volume*, não contratos.
+- **VWAP verde neon = tick volume (não contratos)**: o app descobre isso **pelo dado**, não
+  pelo nome do símbolo. Se o `volume` do candle anda igual ao número de **ticks** do candle
+  (`volume == ticks`), o feed está contando atualizações — típico de forex, CFD de metal,
+  índice e cripto CFD. Aí a linha fica neon pra você lembrar que aquela ponderação é por
+  atividade, não por contratos negociados. (Bridge 2.1.5 manda `ticks` + `volumeType`.)
 

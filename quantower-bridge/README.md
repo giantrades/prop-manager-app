@@ -32,8 +32,8 @@ Abra no browser: `http://localhost:8787/status`
 ```json
 {
   "online": true,
-  "version": "2.1.4",
-  "build": "2.1.4-202601011200",
+  "version": "2.1.5",
+  "build": "2.1.5-202601011200",
   "platform": "quantower",
   "connectionsCount": 2,
   "connections": []
@@ -61,7 +61,7 @@ Abra no browser: `http://localhost:8787/status`
 | `/positions` | GET | Posições abertas com P&L em tempo real |
 | `/orders` | GET | Ordens pendentes |
 | `/symbols` | GET | Instrumentos negociáveis (`?q=` filtra por nome) — autocomplete no app |
-| `/quote` | GET | Cotação de UM símbolo (`?symbol=`) → `{ symbol, last, bid, ask, tickSize }` (barato, pro candle em formação) |
+| `/quote` | GET | Cotação de UM símbolo (`?symbol=`) → `{ symbol, last, bid, ask, tickSize, volumeType, symbolType }` (barato, pro candle em formação) |
 | `/history` | GET | Candles (`?symbol=&period=1m\|5m\|15m\|30m\|1h\|4h\|1d&limit=300`) para o gráfico de gerenciamento |
 | `/stream` | GET (SSE) | Stream contínuo de posições+ordens (`text/event-stream`, ~1.5s). Auth por `?token=` (EventSource não manda header) |
 
@@ -75,6 +75,12 @@ Abra no browser: `http://localhost:8787/status`
 > **VWAP**: calculada no app a partir do `volume` dos candles acima (média ponderada,
 > `(H+L+C)/3 × volume`), ancorada na sessão. Não depende de rota nova; se o feed devolver
 > `volume = 0`, a linha fica desabilitada.
+>
+> **VWAP de tick volume** (v2.1.5): cada candle vem com `ticks` (nº de atualizações) e a
+> resposta com `volumeType`/`symbolType`. Quando `volume == ticks` (ou o `volumeType` diz
+> `Tick`), o feed está contando **ticks**, não contratos — o app pinta a VWAP de **verde
+> neon** pra avisar. Funciona para forex, CFD de metal/índice e cripto CFD, sem depender
+> do nome/sufixo do símbolo.
 >
 > **`tickSize`** (v2.1.4): vem em `/quote`, `/positions`, `/orders` e `/symbols`
 > (`Symbol.TickSize`). Sem ele o app cai na menor casa decimal do preço — no NQ isso

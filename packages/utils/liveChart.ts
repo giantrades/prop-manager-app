@@ -20,7 +20,10 @@ export interface ChartBar {
   high: number;
   low: number;
   close: number;
+  /** volume do candle (contratos, base asset ou contagem de ticks, conforme o feed) */
   volume?: number;
+  /** nº de ticks do candle (bridge 2.1.5+). `volume == ticks` ⇒ o feed é TICK VOLUME. */
+  ticks?: number;
 }
 
 export const PERIOD_SECONDS: Record<string, number> = {
@@ -359,6 +362,8 @@ const CURRENCY_CODES = new Set([
 /**
  * O símbolo é um PAR DE MOEDAS? (ex.: EURUSD, GBPJPY, EUR/USD, EURUSD.a)
  * Cripto (BTCUSD), índice (NAS100), ação (AAPL) e metal (XAUUSD) NÃO são forex.
+ * É só o ÚLTIMO recurso de `detectVolumeBasis` — a decisão principal vem do dado
+ * (volume == ticks) ou do `volumeType` da plataforma.
  */
 export function isForexSymbol(symbol: string): boolean {
   const raw = String(symbol ?? '').toUpperCase();
@@ -374,4 +379,54 @@ export function isForexSymbol(symbol: string): boolean {
   // fora de propósito: X não é sufixo conhecido e poderia ser outro instrumento.
   if (clean.length === 7 && /[ARPCMIES]$/.test(clean)) return isPair(clean.slice(0, 6));
   return false;
+}
+
+// ── Natureza do volume (Real × Tick) ────────────────────────────────────────
+// O objetivo é NÃO depender do nome do símbolo: metal, cripto e índice em CFD também
+// são tick volume. Duas fontes, da mais forte pra mais fraca:
+//
+// 1) O DADO: cada candle traz `volume` e `ticks` (nº de atualizações). Se `volume`
+//    acompanha `ticks`, o feed está contando TICKS, não contratos. É o teste definitivo
+//    e vale pra qualquer corretora/ativo. (Em futuros, 1 tick pode ter vários contratos,
+//    então volume > ticks.)
+// 2) A PLATAFORMA: `volumeType` (SymbolVolumeType: "Volume" = real, "Tick" = ticks) e
+//    `symbolType` (Forex/CFD/Index = sem volume de bolsa) mandados pelo bridge 2.1.5+.
+//
+// Se as duas faltarem (bridge antiga), cai no nome (isForexSymbol) — aí sim é palpite.
+export type VolumeBasis = 'real' | 'tick' | 'unknown';
+
+export interface VolumeMeta {
+  volumeType?: string | null;
+  symbolType?: string | null;
+  symbol?: string;
+}
+
+/** Volume do feed é contagem de ticks (não contratos)? */
+export function detectVolumeBasis(bars: ChartBar[], meta: VolumeMeta = {}): VolumeBasis {
+  // 1) Prova pelo dado: volume == ticks na maioria dos candles com os dois valores.
+  const sample = (Array.isArray(bars) ? bars : [])
+    .filter((b) => Number(b?.ticks) > 0 && Number(b?.volume) > 0);
+  if (sample.length >= 3) {
+    const matching = sample.filter((b) => {
+      const ticks = Number(b.ticks);
+      const volume = Number(b.volume);
+      return Math.abs(volume - ticks) <= Math.max(1, ticks * 0.02);
+    }).length;
+    if (matching / sample.length >= 0.7) return 'tick';
+    if (sample.length >= 8 && matching === 0) return 'real';
+  }
+
+  // 2) Metadado da plataforma (bridge 2.1.5+).
+  const volumeType = String(meta.volumeType ?? '').toLowerCase();
+  if (volumeType.includes('tick')) return 'tick';
+  if (volumeType.includes('real') || volumeType.includes('volume')) return 'real';
+
+  const symbolType = String(meta.symbolType ?? '').toLowerCase();
+  if (/forex|cfd|index|indice/.test(symbolType)) return 'tick';
+  if (/future|stock|option/.test(symbolType)) return 'real';
+  if (symbolType.includes('crypto')) return 'unknown'; // exchange = real; CFD = tick
+
+  // 3) Último recurso (bridge sem metadado): par de moedas é tick volume.
+  if (isForexSymbol(String(meta.symbol ?? ''))) return 'tick';
+  return 'unknown';
 }

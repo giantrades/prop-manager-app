@@ -6,6 +6,7 @@ import {
   barBucket,
   barsPatch,
   decimalsOf,
+  detectVolumeBasis,
   inferPointValue,
   isForexSymbol,
   lastVwapValue,
@@ -294,5 +295,47 @@ describe('isForexSymbol (VWAP de forex = verde neon)', () => {
     expect(isForexSymbol('')).toBe(false);
     expect(isForexSymbol('EURUSDX')).toBe(false);
     expect(isForexSymbol('123456')).toBe(false);
+  });
+});
+
+describe('detectVolumeBasis (volume real × tick volume, sem olhar o nome)', () => {
+  const withTicks = (volume: number, ticks: number): ChartBar => ({
+    time: 0, open: 1, high: 1, low: 1, close: 1, volume, ticks,
+  });
+
+  it('volume == ticks na maioria dos candles → tick volume (qualquer ativo)', () => {
+    const bars = [withTicks(120, 120), withTicks(340, 340), withTicks(80, 81), withTicks(250, 250)];
+    // mesmo o metadado dizendo "Future", o DADO manda: é contagem de ticks
+    expect(detectVolumeBasis(bars, { symbolType: 'Future', volumeType: 'Volume' })).toBe('tick');
+  });
+
+  it('volume >> ticks em toda a amostra → volume real', () => {
+    const bars = Array.from({ length: 10 }, () => withTicks(800, 40));
+    expect(detectVolumeBasis(bars, { symbolType: 'CFD' })).toBe('real');
+  });
+
+  it('sem `ticks` (bridge antigo) usa o volumeType da plataforma', () => {
+    const bars = [withTicks(500, 0)];
+    expect(detectVolumeBasis(bars, { volumeType: 'Tick' })).toBe('tick');
+    expect(detectVolumeBasis(bars, { volumeType: 'Volume' })).toBe('real');
+  });
+
+  it('sem metadado de volume, o tipo do símbolo resolve (CFD/forex/índice)', () => {
+    const bars = [withTicks(500, 0)];
+    expect(detectVolumeBasis(bars, { symbolType: 'CFD' })).toBe('tick');
+    expect(detectVolumeBasis(bars, { symbolType: 'Forex' })).toBe('tick');
+    expect(detectVolumeBasis(bars, { symbolType: 'Index' })).toBe('tick');
+    expect(detectVolumeBasis(bars, { symbolType: 'Futures' })).toBe('real');
+    expect(detectVolumeBasis(bars, { symbolType: 'Stock' })).toBe('real');
+  });
+
+  it('cripto sem metadado de volume fica indefinida (exchange = real, CFD = tick)', () => {
+    expect(detectVolumeBasis([], { symbolType: 'Crypto' })).toBe('unknown');
+  });
+
+  it('bridge sem nada: só o nome do par de moedas como último recurso', () => {
+    expect(detectVolumeBasis([], { symbol: 'EURUSD' })).toBe('tick');
+    expect(detectVolumeBasis([], { symbol: 'XAUUSD' })).toBe('unknown');
+    expect(detectVolumeBasis([], { symbol: 'MES' })).toBe('unknown');
   });
 });

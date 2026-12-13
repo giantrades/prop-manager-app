@@ -5,6 +5,7 @@ import {
   applyLiveTick,
   barsPatch,
   decimalsOf,
+  detectVolumeBasis,
   inferPointValue,
   isForexSymbol,
   lastVwapValue,
@@ -91,6 +92,7 @@ export default function PositionChart({ position, order, adapter, online, pointV
   const [sending, setSending] = useState(false);
   const [showVwap, setShowVwap] = useState(true);
   const [vwapInfo, setVwapInfo] = useState({ hasVolume: false, value: null });
+  const [volumeBasis, setVolumeBasis] = useState('unknown');
   const [lines, setLines] = useState({ sl: null, tp: null, entry: null, current: null, paneW: 0 });
 
   const wrapRef = useRef(null);
@@ -123,9 +125,14 @@ export default function PositionChart({ position, order, adapter, online, pointV
     return fromServer ?? tickFromPrecision(precision);
   }, [live?.tickSize, position?.tickSize, order?.tickSize, precision]);
   const priceDecimals = useMemo(() => decimalsOf(tickSize), [tickSize]);
-  // Forex/CFD: o volume é tick volume, então a VWAP fica VERDE NEON (aviso visual).
-  const isForex = useMemo(() => isForexSymbol(symbol), [symbol]);
-  const vwapColor = isForex ? NEON : TEAL;
+  // Volume REAL de contratos × TICK VOLUME (forex/CFD/metal/índice). Vem do próprio dado
+  // (volume == ticks) e do metadado da plataforma; só no fim recorre ao nome do símbolo.
+  const vwapColor = volumeBasis === 'tick' ? NEON : TEAL;
+  const vwapBasisLabel = volumeBasis === 'tick'
+    ? 'tick volume (contagem de atualizações, não contratos)'
+    : volumeBasis === 'real'
+      ? 'volume real de contratos'
+      : 'natureza do volume não informada pelo feed';
   const step = tickSize;
   const orderIsStop = String(order?.type ?? '').toLowerCase().includes('stop');
   const orderBasePrice = isOrder
@@ -352,13 +359,17 @@ export default function PositionChart({ position, order, adapter, online, pointV
     setLive(null);
     setError('');
     setLoading(true);
+    // Enquanto os candles não chegam, o nome já dá um palpite (forex = tick volume).
+    setVolumeBasis(isForexSymbol(symbol) ? 'tick' : 'unknown');
     // 1m precisa de poll curto pra abrir candle novo; 4h/1d não.
     const pollMs = period === '1m' ? 2000 : period === '5m' ? 3000 : 5000;
 
     const load = async (silent) => {
       try {
-        const data = await adapter.getHistory(symbol, period, 300);
+        const res = await adapter.getHistory(symbol, period, 300);
         if (!alive) return;
+        // Compat: versões anteriores devolviam só o array de candles.
+        const data = Array.isArray(res) ? res : (res?.bars ?? []);
         // O snapshot do histórico pode NÃO incluir o candle em formação (o bridge só
         // devolve candles fechados em algumas versões/mercados). Reaplicamos o último
         // preço ao vivo por cima: sem isso o candle sintético do tick some a cada poll
@@ -372,6 +383,12 @@ export default function PositionChart({ position, order, adapter, online, pointV
         paintBars(next, { fit });
         paintVwap(next, { tail: false });
         if (fit) fitRef.current = false;
+        const basis = detectVolumeBasis(next, {
+          volumeType: res?.volumeType,
+          symbolType: res?.symbolType,
+          symbol,
+        });
+        setVolumeBasis((prev) => (prev === basis ? prev : basis));
         setBars(next);
         setError(next.length ? '' : 'Sem candles para este símbolo.');
       } catch (err) {
@@ -815,12 +832,12 @@ export default function PositionChart({ position, order, adapter, online, pointV
           ))}
           <button
             type="button"
-            className={`pc-period pc-vwap ${showVwap && vwapInfo.hasVolume ? 'on' : ''}${isForex ? ' pc-vwap-forex' : ''}`}
+            className={`pc-period pc-vwap ${showVwap && vwapInfo.hasVolume ? 'on' : ''}${volumeBasis === 'tick' ? ' pc-vwap-tick' : ''}`}
             onClick={() => setShowVwap((v) => !v)}
             disabled={!vwapInfo.hasVolume}
             aria-pressed={showVwap && vwapInfo.hasVolume}
             title={vwapInfo.hasVolume
-              ? `VWAP real: média do preço ponderada pelo volume, ancorada no início da sessão (detecta a pausa do pregão)${isForex ? ' · forex: o volume é tick volume' : ''}`
+              ? `VWAP: média do preço ponderada pelo volume, ancorada no início da sessão (detecta a pausa do pregão) · ${vwapBasisLabel}`
               : 'VWAP indisponível: este símbolo/feed não envia volume nos candles'}
           >
             <span className="pc-vwap-dot" aria-hidden="true" />
@@ -1041,8 +1058,8 @@ const PC_CSS = `
 .pc-vwap:disabled { opacity: 0.4; cursor: not-allowed; }
 .pc-vwap-dot { width: 12px; height: 2px; border-radius: 2px; background: #2dd4bf; flex: 0 0 auto; }
 .pc-vwap.on { background: rgba(45,212,191,0.14); border-color: rgba(45,212,191,0.55); color: #8ff5e6; }
-.pc-vwap-forex .pc-vwap-dot { background: #39ff14; }
-.pc-vwap-forex.on { background: rgba(57,255,20,0.12); border-color: rgba(57,255,20,0.6); color: #c9ffb3; }
+.pc-vwap-tick .pc-vwap-dot { background: #39ff14; }
+.pc-vwap-tick.on { background: rgba(57,255,20,0.12); border-color: rgba(57,255,20,0.6); color: #c9ffb3; }
 .pc-add-sl { color: #ff8b84; border-color: rgba(231,76,60,0.45); }
 .pc-add-tp { color: #7bed9f; border-color: rgba(46,204,113,0.45); }
 .pc-chips { margin-left: auto; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }

@@ -1144,7 +1144,10 @@ namespace QuantowerBridge
         // 2.1.4: /quote (cotação O(1) pra o candle em formação acompanhar o mercado) e
         //        tickSize em /quote, /positions, /orders e /symbols — o gráfico passa a
         //        mostrar SL/TP em TICKS + dinheiro e encaixar os níveis no tick real.
-        private const string BridgeVersion = "2.1.4";
+        // 2.1.5: /history manda `ticks` por candle + `volumeType`/`symbolType`; /quote manda
+        //        `volumeType`/`symbolType`. O app detecta TICK VOLUME (forex/CFD/índice/
+        //        metal) pelo próprio dado e pinta a VWAP de neon — sem depender do nome.
+        private const string BridgeVersion = "2.1.5";
         // Prefixo usa a PRÓPRIA BridgeVersion (antes era "2.0.0-" hardcoded e confundia:
         // a ponte 2.1.0 aparecia com build "2.0.0-...").
         private static string BuildIdentifier =>
@@ -1702,6 +1705,8 @@ namespace QuantowerBridge
                     bid = SafeD(symbol.Bid) ?? 0,
                     ask = SafeD(symbol.Ask) ?? 0,
                     tickSize = tick > 0 ? (double?)tick : null,
+                    volumeType = SafeVolumeType(symbol),
+                    symbolType = SafeSymbolType(symbol),
                     timestamp = DateTime.UtcNow.ToString("O")
                 }, JsonOptions);
             }
@@ -1710,6 +1715,27 @@ namespace QuantowerBridge
                 FileLog($"[QUOTE] {sym}: {ex.Message}");
                 return ErrorJson("quantower_disconnected", ex.Message, true);
             }
+        }
+
+        // ── Natureza do volume: Real × Tick ────────────────────────────────────
+        // `Symbol.VolumeType` (enum SymbolVolumeType) responde exatamente "este feed tem
+        // volume de contratos ou contagem de ticks?". Lido por REFLEXÃO de propósito: o
+        // arquivo compila em qualquer build do Quantower (se o membro não existir, devolve
+        // "") e não dependemos do nome dos membros do enum — devolvemos o TEXTO.
+        private static string SafeVolumeType(Symbol symbol)
+        {
+            try
+            {
+                var prop = symbol?.GetType().GetProperty("VolumeType");
+                var value = prop?.GetValue(symbol);
+                return value?.ToString() ?? "";
+            }
+            catch { return ""; }
+        }
+
+        private static string SafeSymbolType(Symbol symbol)
+        {
+            try { return symbol?.SymbolType.ToString() ?? ""; } catch { return ""; }
         }
 
         // ── /history: candles para o gráfico de gerenciamento da posição ──────
@@ -1741,12 +1767,18 @@ namespace QuantowerBridge
             var bars = new List<object>();
             DateTime to = DateTime.UtcNow;
             DateTime from = to - TimeSpan.FromTicks(period.Duration.Ticks * (long)limit * 2L);
+            // Natureza do volume do símbolo (Real × Tick). Vai junto com os candles pro app
+            // saber se a VWAP pode ser lida como volume de contratos ou tick volume.
+            string volumeType = "";
+            string symbolType = "";
 
             try
             {
                 var symbol = Core.Instance.Symbols.FirstOrDefault(s => string.Equals(s.Name, sym, StringComparison.OrdinalIgnoreCase));
                 if (symbol == null)
                     return ErrorJson("symbol_closed", $"Symbol not found: {sym}", false);
+                volumeType = SafeVolumeType(symbol);
+                symbolType = SafeSymbolType(symbol);
 
                 var history = symbol.GetHistory(period, from, to);
                 try
@@ -1775,7 +1807,10 @@ namespace QuantowerBridge
                                 high = b.High,
                                 low = b.Low,
                                 close = b.Close,
-                                volume = b.Volume
+                                volume = b.Volume,
+                                // Nº de ticks do candle. Se `volume == ticks`, o feed manda
+                                // TICK VOLUME (forex/CFD/índice) — o app detecta sem nome.
+                                ticks = b.Ticks
                             });
                         }
                     }
@@ -1795,6 +1830,8 @@ namespace QuantowerBridge
                 symbol = sym,
                 period = (periodText ?? "5m").Trim().ToLowerInvariant(),
                 count = bars.Count,
+                volumeType,
+                symbolType,
                 bars,
                 timestamp = DateTime.UtcNow.ToString("O")
             }, JsonOptions);

@@ -519,6 +519,9 @@ export class QuantowerAdapter extends BaseAdapter {
    * O bridge manda `TimeRight` (FIM do candle) e o candle em formação vinha com timestamp
    * no FUTURO — o lightweight-charts desenha pelo INÍCIO e o candle atual ficava congelado
    * (não acompanhava o mercado). `normalizeBarTimes` converte pro início do período.
+   *
+   * Retorno: `{ bars, volumeType, symbolType }`. `volumeType`/`symbolType` vêm do bridge
+   * 2.1.5+ e dizem se o volume é real ou contagem de ticks (para a VWAP).
    */
   async getHistory(symbol, period = '5m', limit = 300) {
     const data = await this._fetch('/history', { symbol, period, limit }, 15000);
@@ -534,13 +537,19 @@ export class QuantowerAdapter extends BaseAdapter {
           low: Number(b.low),
           close: Number(b.close),
           volume: Number(b.volume) || 0,
+          // Nº de ticks do candle (2.1.5+): volume == ticks ⇒ feed de tick volume.
+          ticks: Number(b.ticks) || 0,
         };
       })
       .filter((b) => b && Number.isFinite(b.time) && Number.isFinite(b.close) && b.close > 0)
       .sort((a, b) => a.time - b.time);
     // lightweight-charts exige tempos estritamente crescentes.
     const unique = out.filter((b, i) => i === 0 || b.time > out[i - 1].time);
-    return normalizeBarTimes(unique, periodSeconds(period), Math.floor(Date.now() / 1000));
+    return {
+      bars: normalizeBarTimes(unique, periodSeconds(period), Math.floor(Date.now() / 1000)),
+      volumeType: data.volumeType || null,
+      symbolType: data.symbolType || null,
+    };
   }
 
   // ── Opções (F3) — DOCS/04_STAGE3_TRADING_OS/06-OPTIONS_BRIDGE_SPEC.md ──────
