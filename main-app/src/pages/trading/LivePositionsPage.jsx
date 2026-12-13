@@ -10,6 +10,7 @@ import { listFirms, listConnectionFirms } from '@apps/lib/db';
 import ModuleTabs from '../../ModuleTabs';
 import { QuantowerAdapter } from '@apps/utils/adapters/quantowerAdapter.js';
 import { mergeOrdersIntoPositions } from '@apps/utils/livePositionSlTp';
+import { inferPointValue } from '@apps/utils/liveChart';
 import { submitOrQueue, flushQueue, readQueue } from '@apps/utils/orderQueue.js';
 import { useWakeLock } from '../../useWakeLock';
 import { Activity, RefreshCw, X, Clock, Zap, ZapOff, Shield, Target, LineChart } from 'lucide-react';
@@ -91,6 +92,34 @@ export default function LivePositionsPage() {
     () => (chartOrderId ? orders.find((o) => o.platformOrderId === chartOrderId) ?? null : null),
     [orders, chartOrderId],
   );
+
+  // Valor do ponto ($ por 1.0 de preço, 1 contrato) por símbolo. Vem dos trades já
+  // gravados (`multiplier` aprendido do PnL da plataforma) e das posições abertas.
+  // O gráfico usa pra mostrar SL/TP em TICKS + DINHEIRO, como no Quantower.
+  const pointValueBySymbol = useMemo(() => {
+    const m = new Map();
+    const set = (symbol, value) => {
+      const key = String(symbol || '').toUpperCase();
+      const v = Number(value);
+      if (!key || !(v > 0) || m.has(key)) return;
+      m.set(key, v);
+    };
+    for (const t of trades) set(t.symbol, t.multiplier ?? t.contractSize);
+    for (const p of positions) {
+      set(p.symbol, inferPointValue({
+        entry: Number(p.openPrice),
+        current: Number(p.currentPrice),
+        qty: Number(p.quantity),
+        long: String(p.side ?? '').toLowerCase() !== 'short',
+        grossPnl: Number(p.grossPnl),
+      }));
+    }
+    return m;
+  }, [trades, positions]);
+  const chartPointValue = useMemo(() => {
+    const symbol = String((chartPosition ?? chartOrder)?.symbol ?? '').toUpperCase();
+    return symbol ? (pointValueBySymbol.get(symbol) ?? null) : null;
+  }, [chartPosition, chartOrder, pointValueBySymbol]);
   useEffect(() => {
     if (chartId && !chartPosition) setChartId(null);
   }, [chartId, chartPosition]);
@@ -924,6 +953,7 @@ export default function LivePositionsPage() {
             order={chartOrder}
             adapter={adapter}
             online={online}
+            pointValue={chartPointValue}
             onClose={() => { setChartId(null); setChartOrderId(null); }}
             onRefresh={refresh}
             onSaveLevels={(next) => (chartPosition

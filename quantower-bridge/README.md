@@ -32,8 +32,8 @@ Abra no browser: `http://localhost:8787/status`
 ```json
 {
   "online": true,
-  "version": "2.1.3",
-  "build": "2.1.3-202601011200",
+  "version": "2.1.4",
+  "build": "2.1.4-202601011200",
   "platform": "quantower",
   "connectionsCount": 2,
   "connections": []
@@ -61,13 +61,24 @@ Abra no browser: `http://localhost:8787/status`
 | `/positions` | GET | Posições abertas com P&L em tempo real |
 | `/orders` | GET | Ordens pendentes |
 | `/symbols` | GET | Instrumentos negociáveis (`?q=` filtra por nome) — autocomplete no app |
+| `/quote` | GET | Cotação de UM símbolo (`?symbol=`) → `{ symbol, last, bid, ask, tickSize }` (barato, pro candle em formação) |
 | `/history` | GET | Candles (`?symbol=&period=1m\|5m\|15m\|30m\|1h\|4h\|1d&limit=300`) para o gráfico de gerenciamento |
 | `/stream` | GET (SSE) | Stream contínuo de posições+ordens (`text/event-stream`, ~1.5s). Auth por `?token=` (EventSource não manda header) |
 
-> **Gráfico de posição** (v2.1.3): `/history` usa `Symbol.GetHistory` do próprio
+> **Gráfico de posição** (v2.1.4): `/history` usa `Symbol.GetHistory` do próprio
 > Quantower (mesma fonte do gráfico dele), devolve `{ symbol, period, count, bars:[
-> { time, open, high, low, close, volume }] }` em ordem cronológica. O app usa esses
-> candles + `/symbols` (cotação) para desenhar o gráfico e arrastar SL/TP.
+> { time, open, high, low, close, volume }] }` em ordem cronológica. O app aplica o
+> preço de `/quote` (~1s) no candle em formação — o candle acompanha o mercado entre os
+> polls do histórico — e usa `tickSize` para encaixar SL/TP no tick real e mostrar a
+> distância em **ticks + dinheiro** na linha (como no Quantower).
+>
+> **VWAP**: calculada no app a partir do `volume` dos candles acima (média ponderada,
+> `(H+L+C)/3 × volume`), ancorada na sessão. Não depende de rota nova; se o feed devolver
+> `volume = 0`, a linha fica desabilitada.
+>
+> **`tickSize`** (v2.1.4): vem em `/quote`, `/positions`, `/orders` e `/symbols`
+> (`Symbol.TickSize`). Sem ele o app cai na menor casa decimal do preço — no NQ isso
+> daria 0.01 em vez de 0.25 (ticks 4× maiores).
 
 > **SL/TP de ordem pendente** (v2.1.3): `/orders/place` recebe preços **absolutos** (`sl`/`tp`)
 > e converte para **offset em ticks relativo ao preço da ordem** — é o formato que o

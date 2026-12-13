@@ -1,4 +1,5 @@
 import { BaseAdapter } from './baseAdapter.js';
+import { normalizeBarTimes, periodSeconds } from '../liveChart';
 
 // ── Configuração de URL ──────────────────────────────────────────────────────
 // 04-BRIDGE_V2_SPEC.md: o default `bridgeUrl` NÃO passava pelo filtro isPageSecure.
@@ -105,6 +106,8 @@ export class QuantowerAdapter extends BaseAdapter {
     this._retryTimer = null;
     this._lastWorkingUrl = null;
     this._versionChecked = false;
+    // `undefined` = ainda não testado; `false` = bridge antiga sem `/quote`.
+    this._quoteEndpoint = undefined;
   }
 
   _authHeaders() {
@@ -350,6 +353,9 @@ export class QuantowerAdapter extends BaseAdapter {
       fee: p.fee ?? 0,
       sl: p.sl ?? p.stopLoss ?? null,
       tp: p.tp ?? p.takeProfit ?? null,
+      // Tick do instrumento (bridge 2.1.4+). O gráfico usa pra encaixar SL/TP e contar
+      // quantos ticks o nível está da entrada (como no Quantower).
+      tickSize: Number(p.tickSize) > 0 ? Number(p.tickSize) : null,
       // id bruto da posição na plataforma (usado para casar com ordens por positionId).
       positionId: p.id || '',
       platformAccountId: p.accountId || '',
@@ -432,6 +438,8 @@ export class QuantowerAdapter extends BaseAdapter {
       sl: pos(o.sl),
       tp: pos(o.tp),
       type,
+      // Tick do instrumento (bridge 2.1.4+): usado no gráfico pra ticks/dinheiro.
+      tickSize: pos(o.tickSize),
       status: o.status || '',
       // Ordem pendente ligada a uma posição (SL/TP costumam vir assim na plataforma).
       positionId: o.positionId || '',
@@ -463,22 +471,54 @@ export class QuantowerAdapter extends BaseAdapter {
         bid: s.bid ?? null,
         ask: s.ask ?? null,
         lotSize: s.lotSize ?? 1,
+        // Tick do instrumento (bridge 2.1.4+). Null em bridge antiga → o gráfico infere.
+        tickSize: Number(s.tickSize) > 0 ? Number(s.tickSize) : null,
       }))
       .filter((s) => s.symbol);
   }
 
-  /** Cotação exata de um símbolo (last/bid/ask), sem baixar a lista inteira. */
+  /**
+   * Cotação exata de um símbolo (last/bid/ask/tickSize), sem baixar a lista inteira.
+   * Bridge 2.1.4+ tem `/quote` (barato). Bridge antiga: cai no `/symbols?q=` (varre a
+   * lista de símbolos) e lembra que a rota nova não existe pra não repetir o 404.
+   */
   async getQuote(symbol) {
     const sym = String(symbol || '').trim().toUpperCase();
     if (!sym) return null;
+
+    if (this._quoteEndpoint !== false) {
+      try {
+        const q = await this._fetch('/quote', { symbol: sym }, 4000);
+        this._quoteEndpoint = true;
+        const last = Number(q?.last);
+        const bid = Number(q?.bid);
+        const ask = Number(q?.ask);
+        const tickSize = Number(q?.tickSize);
+        return {
+          last: Number.isFinite(last) && last > 0 ? last : null,
+          bid: Number.isFinite(bid) && bid > 0 ? bid : null,
+          ask: Number.isFinite(ask) && ask > 0 ? ask : null,
+          tickSize: Number.isFinite(tickSize) && tickSize > 0 ? tickSize : null,
+        };
+      } catch (err) {
+        // 404 = bridge antiga (sem /quote). Outros erros: tenta o fallback agora e
+        // mantém a rota nova habilitada pra próxima.
+        if (/Bridge returned 404/.test(String(err?.message || ''))) this._quoteEndpoint = false;
+      }
+    }
+
     const list = await this.getSymbols(sym);
     const hit = list.find((s) => String(s.symbol).toUpperCase() === sym);
-    return hit ? { last: hit.last, bid: hit.bid, ask: hit.ask } : null;
+    return hit ? { last: hit.last, bid: hit.bid, ask: hit.ask, tickSize: hit.tickSize ?? null } : null;
   }
 
   /**
    * Candles do Quantower para o gráfico de gerenciamento.
    * `period`: 1m | 5m | 15m | 30m | 1h | 4h | 1d.
+   *
+   * O bridge manda `TimeRight` (FIM do candle) e o candle em formação vinha com timestamp
+   * no FUTURO — o lightweight-charts desenha pelo INÍCIO e o candle atual ficava congelado
+   * (não acompanhava o mercado). `normalizeBarTimes` converte pro início do período.
    */
   async getHistory(symbol, period = '5m', limit = 300) {
     const data = await this._fetch('/history', { symbol, period, limit }, 15000);
@@ -499,7 +539,8 @@ export class QuantowerAdapter extends BaseAdapter {
       .filter((b) => b && Number.isFinite(b.time) && Number.isFinite(b.close) && b.close > 0)
       .sort((a, b) => a.time - b.time);
     // lightweight-charts exige tempos estritamente crescentes.
-    return out.filter((b, i) => i === 0 || b.time > out[i - 1].time);
+    const unique = out.filter((b, i) => i === 0 || b.time > out[i - 1].time);
+    return normalizeBarTimes(unique, periodSeconds(period), Math.floor(Date.now() / 1000));
   }
 
   // ── Opções (F3) — DOCS/04_STAGE3_TRADING_OS/06-OPTIONS_BRIDGE_SPEC.md ──────

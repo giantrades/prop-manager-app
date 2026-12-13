@@ -199,3 +199,36 @@
 - **Mapa de sessões do Journal**: horários das sessões agora são **DST-exatos** (se ajustam sozinhos
   quando cada bolsa muda o horário de verão) e as **notícias** (red folders USD/EUA) aparecem como
   plaquinhas **direto no mapa**, no horário certo, com tooltip ao passar o mouse/toque.
+
+---
+
+## Correções — gráfico da posição/ordem (ao vivo, SL/TP em ticks)
+
+- **Candle em formação agora acompanha o mercado**: antes o gráfico só andava de **5 em 5
+  segundos** e reaplicava os 300 candles inteiros a cada atualização (o desenho ficava lento e a
+  escala "pulava"). Agora o preço ao vivo entra **no candle atual ~1×/s** e o gráfico só redesenha
+  o que **mudou**. No **1m** você vê o candle respirar junto com a plataforma.
+- **Candle "congelado"/hora errada**: o bridge manda o **fim** do candle; o gráfico desenha pelo
+  **início**. O candle atual vinha com horário no futuro e não atualizava. Agora o horário é
+  convertido e o candle em formação aparece na hora.
+- **Escala previsível**: SL/TP muito longe não "achata" mais os candles (só entra na escala o que
+  está perto do que está desenhado).
+- **SL/TP da ORDEM no gráfico (como no Quantower)**: a linha da ordem mostra **SL/TP e quantos
+  ticks** cada um está do preço; arrastar o SL/TP da ordem **move o bracket**; arrastar a ordem
+  **move o bracket junto** (offset em ticks).
+- **Leitura na própria linha**: cada SL/TP mostra **distância em ticks + quanto vale em dinheiro**
+  naquele nível (ex.: `SL 18.340,25 · 40 tk · -$100,00`), usando o **tick real** do instrumento
+  (bridge 2.1.4 manda `tickSize`) e o valor do ponto aprendido do PnL da plataforma.
+- **Menos carga na plataforma**: cotação de 1 símbolo por vez (`/quote`) em vez de varrer a lista
+  de instrumentos a cada 1s; histórico é consultado sem sobrepor pedidos.
+- **Para ativar o tick exato/`/quote`: atualize o bridge para a 2.1.4** (recopilar
+  `quantower-bridge/QuantowerBridge.cs`). Sem atualizar, o gráfico funciona igual, mas os "ticks"
+  são estimados pela menor casa decimal do preço.
+- **VWAP real (linha teal) no gráfico**: média do preço **ponderada pelo volume** dos candles
+  (`(H+L+C)/3 × volume`), calculada no app — sem chamada extra, sem fonte paralela. Ela
+  **reinicia no começo da sessão**, detectando a pausa do pregão pelos próprios candles (CME
+  para na manutenção, ação para no overnight; cripto sem pausa ancora em 00:00 UTC). O botão
+  `VWAP` no topo liga/desliga e mostra o valor atual; se o feed não manda volume, ele fica
+  desabilitado com o motivo no tooltip. No diário a VWAP é uma só, acumulada da janela.
+  **No forex a linha fica verde neon**: ali o volume é *tick volume*, não contratos.
+

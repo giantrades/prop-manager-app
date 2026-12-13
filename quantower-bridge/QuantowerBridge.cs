@@ -100,7 +100,7 @@ namespace QuantowerBridge
         private static readonly TimeSpan IdempotencyTtl = TimeSpan.FromMinutes(10);
         private static readonly object _idempotencyLock = new();
 
-        private static readonly string[] EndpointsList = new[] { "/status", "/accounts", "/trades", "/positions", "/orders", "/symbols", "/health", "/stream", "/options/underlyings", "/options/expiries", "/options/chain", "/options/positions" };
+        private static readonly string[] EndpointsList = new[] { "/status", "/accounts", "/trades", "/positions", "/orders", "/symbols", "/quote", "/history", "/health", "/stream", "/options/underlyings", "/options/expiries", "/options/chain", "/options/positions" };
 
         private static readonly JsonSerializerOptions JsonOptions = new()
         {
@@ -498,6 +498,7 @@ namespace QuantowerBridge
                 }
                 else if (path.StartsWith("/orders")) path = "/orders";
                 else if (path.StartsWith("/symbols")) path = "/symbols";
+                else if (path.StartsWith("/quote")) path = "/quote";
                 else if (path.StartsWith("/history")) path = "/history";
                 else if (path.StartsWith("/options/underlyings")) path = "/options/underlyings";
                 else if (path.StartsWith("/options/expiries")) path = "/options/expiries";
@@ -557,6 +558,9 @@ namespace QuantowerBridge
                         break;
                     case "/symbols":
                         json = BuildSymbolsJson(request.QueryString["q"]);
+                        break;
+                    case "/quote":
+                        json = BuildQuoteJson(request.QueryString["symbol"]);
                         break;
                     case "/history":
                         json = BuildHistoryJson(request.QueryString["symbol"], request.QueryString["period"], request.QueryString["limit"]);
@@ -1137,7 +1141,10 @@ namespace QuantowerBridge
         // 2.1.3: /history (candles p/ gráfico); SL/TP de ordem pendente viram offset em
         //        TICKS (Absolute virava "-1 tick"); /positions lê o nível do stop em
         //        TriggerPrice (Price costuma ser 0/-1).
-        private const string BridgeVersion = "2.1.3";
+        // 2.1.4: /quote (cotação O(1) pra o candle em formação acompanhar o mercado) e
+        //        tickSize em /quote, /positions, /orders e /symbols — o gráfico passa a
+        //        mostrar SL/TP em TICKS + dinheiro e encaixar os níveis no tick real.
+        private const string BridgeVersion = "2.1.4";
         // Prefixo usa a PRÓPRIA BridgeVersion (antes era "2.0.0-" hardcoded e confundia:
         // a ponte 2.1.0 aparecia com build "2.0.0-...").
         private static string BuildIdentifier =>
@@ -1400,6 +1407,10 @@ namespace QuantowerBridge
                 double grossPnl = pos.GrossPnL?.Value ?? 0;
                 double fee = pos.Fee?.Value ?? 0;
                 double swaps = pos.Swaps?.Value ?? 0;
+                // Tick do instrumento: o gráfico do app usa pra encaixar SL/TP e mostrar
+                // a distância em TICKS + o dinheiro da posição (igual ao Quantower).
+                double tickSize = 0;
+                try { tickSize = pos.Symbol?.TickSize ?? 0; } catch { }
                 // Fee/Swap sao CUSTO: no fallback subtrai em modulo (a plataforma as vezes
                 // reporta valor negativo e `gross + fee` aumentava o lucro).
                 double netPnl = pos.NetPnL?.Value ?? (grossPnl - Math.Abs(fee) - Math.Abs(swaps));
@@ -1425,6 +1436,7 @@ namespace QuantowerBridge
                     // O stop costuma ter Price 0/-1 e o nível real em TriggerPrice.
                     sl = TradeHelpers.OrderLevel(pos.StopLoss),
                     tp = TradeHelpers.OrderLevel(pos.TakeProfit),
+                    tickSize = tickSize > 0 ? tickSize : (double?)null,
                     isLive = true
                 });
             }
@@ -1654,13 +1666,50 @@ namespace QuantowerBridge
                         last = SafeD(s.Last),
                         bid = SafeD(s.Bid),
                         ask = SafeD(s.Ask),
-                        lotSize = s.LotSize > 0 ? s.LotSize : 1
+                        lotSize = s.LotSize > 0 ? s.LotSize : 1,
+                        tickSize = s.TickSize > 0 ? SafeD(s.TickSize) : null
                     });
                     if (q.Length == 0 && list.Count >= 2000) break;
                 }
             }
             catch (Exception ex) { FileLog($"[SYMBOLS] erro: {ex.Message}"); }
             return JsonSerializer.Serialize(new { symbols = list, count = list.Count, timestamp = DateTime.UtcNow.ToString("O") }, JsonOptions);
+        }
+
+        // ── /quote: cotação de UM símbolo (barato) ─────────────────────────────
+        // O gráfico de gestão pede o preço a cada ~1s pra o candle em formação acompanhar
+        // o mercado. Varrer `/symbols` pra achar um nome custa caro dentro do Quantower;
+        // aqui é O(1) e devolve `tickSize` (usado no SL/TP em ticks + dinheiro).
+        private static string BuildQuoteJson(string symbolName)
+        {
+            string sym = (symbolName ?? "").Trim();
+            if (sym.Length == 0)
+                return ErrorJson("invalid_request", "Missing required field: symbol", false);
+
+            try
+            {
+                var symbol = Core.Instance.Symbols.FirstOrDefault(s => string.Equals(s.Name, sym, StringComparison.OrdinalIgnoreCase));
+                if (symbol == null)
+                    return ErrorJson("symbol_not_found", $"Symbol not found: {sym}", false);
+
+                double tick = 0;
+                try { tick = symbol.TickSize; } catch { }
+
+                return JsonSerializer.Serialize(new
+                {
+                    symbol = symbol.Name ?? sym,
+                    last = SafeD(symbol.Last) ?? 0,
+                    bid = SafeD(symbol.Bid) ?? 0,
+                    ask = SafeD(symbol.Ask) ?? 0,
+                    tickSize = tick > 0 ? (double?)tick : null,
+                    timestamp = DateTime.UtcNow.ToString("O")
+                }, JsonOptions);
+            }
+            catch (Exception ex)
+            {
+                FileLog($"[QUOTE] {sym}: {ex.Message}");
+                return ErrorJson("quantower_disconnected", ex.Message, true);
+            }
         }
 
         // ── /history: candles para o gráfico de gerenciamento da posição ──────
@@ -1799,6 +1848,8 @@ namespace QuantowerBridge
                     // SL/TP pendurados na ordem (bracket/OCO) em preço absoluto.
                     sl = TradeHelpers.HolderPrice(order.StopLoss, orderPrice, isBuy, true, tick),
                     tp = TradeHelpers.HolderPrice(order.TakeProfit, orderPrice, isBuy, false, tick),
+                    // Tick do instrumento (gráfico: SL/TP em ticks + dinheiro).
+                    tickSize = tick > 0 ? tick : (double?)null,
                     orderTypeId = order.OrderTypeId,
                     orderType = order.OrderType.ToString(),
                     status = order.Status.ToString(),
