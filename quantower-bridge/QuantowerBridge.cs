@@ -64,7 +64,8 @@ namespace QuantowerBridge
         public QuantowerBridge() : base()
         {
             this.Name = "QuantowerBridge";
-            this.Description = "Bridge de integração via HTTP API";
+            // A versão aparece no próprio Strategies Manager (Properties), além do log e do /status.
+            this.Description = $"Bridge de integração via HTTP API · v{BridgeVersion}";
         }
 
         // ── Configuration ──────────────────────────────────
@@ -113,12 +114,16 @@ namespace QuantowerBridge
         protected override void OnCreated()
         {
             base.OnCreated();
+            // Banner de versão JÁ no carregamento da estratégia: é assim que se confere,
+            // depois de compilar no Visual Studio, qual DLL o Quantower realmente pegou.
+            try { LogBridgeBanner("carregada pelo Quantower"); } catch { /* log é opcional */ }
         }
 
         protected override void OnRun()
         {
             try
             {
+                LogBridgeBanner("iniciada");
                 FileLog("OnRun() called");
 
                 // ── Bridge v2: rotação manual de token ──────────────────────
@@ -1154,11 +1159,61 @@ namespace QuantowerBridge
         // 2.1.6: candles com `TimeLeft` (início) e `GetHistory` SEM `toTime` (tempo real:
         //        inclui o candle em formação) + `/bar` (3 candles, poll de 250–800ms) pro
         //        gráfico ter WICK EXATA do agregador da plataforma, não amostra de preço.
-        private const string BridgeVersion = "2.1.6";
-        // Prefixo usa a PRÓPRIA BridgeVersion (antes era "2.0.0-" hardcoded e confundia:
-        // a ponte 2.1.0 aparecia com build "2.0.0-...").
-        private static string BuildIdentifier =>
-            $"{BridgeVersion}-{DateTime.UtcNow:yyyyMMddHHmm}";
+        // 2.1.7: banner de versão/build no log (plataforma + arquivo) e `build` estável em
+        //        /status e /health, derivado da DATA DO .dll compilado — pra conferir no VS
+        //        se a DLL nova entrou.
+        private const string BridgeVersion = "2.1.7";
+
+        // `build` = versão + data do ARQUIVO .dll. Estável (não muda a cada request) e serve
+        // de prova de qual binário está rodando. Sem a DLL acessível, cai no horário de carga.
+        private static readonly string BuildIdentifier = ResolveBuildIdentifier();
+
+        private static string ResolveBuildIdentifier()
+        {
+            try
+            {
+                var asm = System.Reflection.Assembly.GetExecutingAssembly();
+                string loc = "";
+                try { loc = asm.Location; } catch { }
+                if (!string.IsNullOrEmpty(loc) && File.Exists(loc))
+                    return $"{BridgeVersion}-{File.GetLastWriteTime(loc):yyyyMMddHHmm}";
+            }
+            catch { }
+            return $"{BridgeVersion}-{DateTime.UtcNow:yyyyMMddHHmm}";
+        }
+
+        /// <summary>Caminho + data + versão do assembly carregado (prova da DLL em uso).</summary>
+        private static string AssemblyBanner()
+        {
+            try
+            {
+                var asm = System.Reflection.Assembly.GetExecutingAssembly();
+                string loc = "";
+                string when = "?";
+                string ver = "?";
+                try { loc = asm.Location; } catch { }
+                try { if (!string.IsNullOrEmpty(loc) && File.Exists(loc)) when = File.GetLastWriteTime(loc).ToString("yyyy-MM-dd HH:mm:ss"); } catch { }
+                try { ver = asm.GetName().Version?.ToString() ?? "?"; } catch { }
+                return $"dll: {loc} · assembly v{ver} · arquivo de {when}";
+            }
+            catch { return "dll: (indisponível)"; }
+        }
+
+        /// <summary>
+        /// Banner de versão no log do Quantower (painel de logs) e no arquivo. Use isto pra
+        /// saber, depois de compilar no Visual Studio, qual build o Quantower carregou.
+        /// </summary>
+        private void LogBridgeBanner(string when)
+        {
+            string head = $"🧩 QuantowerBridge v{BridgeVersion} · build {BuildIdentifier} · {when}";
+            FileLog(new string('=', 72));
+            FileLog(head);
+            FileLog($"   {AssemblyBanner()}");
+            FileLog($"   rotas: {string.Join(", ", EndpointsList)}");
+            FileLog($"   log: {LogPath}");
+            FileLog(new string('=', 72));
+            try { Log(head, StrategyLoggingLevel.Trading); } catch { /* sem log da plataforma */ }
+        }
 
         private static string BuildHealthJson()
         {
@@ -1166,7 +1221,8 @@ namespace QuantowerBridge
             {
                 status = "ok",
                 timestamp = DateTime.UtcNow.ToString("O"),
-                version = BridgeVersion
+                version = BridgeVersion,
+                build = BuildIdentifier
             }, JsonOptions);
         }
 

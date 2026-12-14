@@ -32,13 +32,28 @@ Abra no browser: `http://localhost:8787/status`
 ```json
 {
   "online": true,
-  "version": "2.1.5",
-  "build": "2.1.5-202601011200",
+  "version": "2.1.7",
+  "build": "2.1.7-202612141030",
   "platform": "quantower",
   "connectionsCount": 2,
   "connections": []
 }
 ```
+
+### Como saber qual versão está rodando (depois de compilar)
+
+Três lugares, todos com a mesma informação:
+
+1. **Log do Quantower** (painel de logs da estratégia) — no carregamento e no Run aparece:
+   `🧩 QuantowerBridge v2.1.7 · build 2.1.7-202612141030 · carregada pelo Quantower`
+2. **Arquivo de log** (`%LOCALAPPDATA%\QuantowerBridge\bridge.log`) — o mesmo banner + o
+   caminho da **DLL**, a versão do assembly e a **data do arquivo** (prova de que a compilação
+   nova entrou):
+   `dll: ...\QuantowerBridge.dll · assembly v1.0.0.0 · arquivo de 2026-12-14 10:30:12`
+3. **`/status` e `/health`** — `version` + `build`, onde `build` usa a **data do arquivo .dll**
+   (não muda a cada request).
+
+O `Description` da estratégia (Strategies Manager) também mostra `v2.1.7`.
 
 ## Autenticação (v2)
 

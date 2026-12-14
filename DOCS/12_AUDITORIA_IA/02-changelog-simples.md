@@ -255,4 +255,8 @@
   margem, linha até a direita e uma **marca na régua de preço** (barra da direita). Informação
   enxuta: `SL  -$190,00  38 tk` + pílula do preço; a ordem mostra só a **quantidade** (o tipo
   você já sabe pela posição em relação ao preço). O preço atual virou a linha nativa do chart.
+- **Versão do bridge visível no log**: depois de compilar no Visual Studio, o log do Quantower
+  mostra `🧩 QuantowerBridge v2.1.7 · build …`, o caminho da **DLL**, a versão do assembly e a
+  **data do arquivo** — assim dá pra confirmar que a compilação nova entrou (o `/status` também
+  traz `version` e `build`, agora estável).
 
