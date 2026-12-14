@@ -100,7 +100,7 @@ namespace QuantowerBridge
         private static readonly TimeSpan IdempotencyTtl = TimeSpan.FromMinutes(10);
         private static readonly object _idempotencyLock = new();
 
-        private static readonly string[] EndpointsList = new[] { "/status", "/accounts", "/trades", "/positions", "/orders", "/symbols", "/quote", "/history", "/health", "/stream", "/options/underlyings", "/options/expiries", "/options/chain", "/options/positions" };
+        private static readonly string[] EndpointsList = new[] { "/status", "/accounts", "/trades", "/positions", "/orders", "/symbols", "/quote", "/bar", "/history", "/health", "/stream", "/options/underlyings", "/options/expiries", "/options/chain", "/options/positions" };
 
         private static readonly JsonSerializerOptions JsonOptions = new()
         {
@@ -499,6 +499,7 @@ namespace QuantowerBridge
                 else if (path.StartsWith("/orders")) path = "/orders";
                 else if (path.StartsWith("/symbols")) path = "/symbols";
                 else if (path.StartsWith("/quote")) path = "/quote";
+                else if (path.StartsWith("/bar")) path = "/bar";
                 else if (path.StartsWith("/history")) path = "/history";
                 else if (path.StartsWith("/options/underlyings")) path = "/options/underlyings";
                 else if (path.StartsWith("/options/expiries")) path = "/options/expiries";
@@ -561,6 +562,9 @@ namespace QuantowerBridge
                         break;
                     case "/quote":
                         json = BuildQuoteJson(request.QueryString["symbol"]);
+                        break;
+                    case "/bar":
+                        json = BuildBarJson(request.QueryString["symbol"], request.QueryString["period"], request.QueryString["limit"]);
                         break;
                     case "/history":
                         json = BuildHistoryJson(request.QueryString["symbol"], request.QueryString["period"], request.QueryString["limit"]);
@@ -1147,7 +1151,10 @@ namespace QuantowerBridge
         // 2.1.5: /history manda `ticks` por candle + `volumeType`/`symbolType`; /quote manda
         //        `volumeType`/`symbolType`. O app detecta TICK VOLUME (forex/CFD/índice/
         //        metal) pelo próprio dado e pinta a VWAP de neon — sem depender do nome.
-        private const string BridgeVersion = "2.1.5";
+        // 2.1.6: candles com `TimeLeft` (início) e `GetHistory` SEM `toTime` (tempo real:
+        //        inclui o candle em formação) + `/bar` (3 candles, poll de 250–800ms) pro
+        //        gráfico ter WICK EXATA do agregador da plataforma, não amostra de preço.
+        private const string BridgeVersion = "2.1.6";
         // Prefixo usa a PRÓPRIA BridgeVersion (antes era "2.0.0-" hardcoded e confundia:
         // a ponte 2.1.0 aparecia com build "2.0.0-...").
         private static string BuildIdentifier =>
@@ -1755,32 +1762,23 @@ namespace QuantowerBridge
             }
         }
 
-        private static string BuildHistoryJson(string symbolName, string periodText, string limitText)
+        // ── Construção de candles (compartilhada por /history e /bar) ─────────
+        // IMPORTANTE: `Symbol.GetHistory(period, from)` é chamado SEM `toTime`. Com o
+        // limite direito (`to = UtcNow`) a plataforma devolve um intervalo FECHADO e o
+        // candle EM FORMAÇÃO fica de fora — o app tinha que "inventar" o candle amostrando
+        // o último preço, e as wicks saíam erradas/atrasadas. Sem `to`, o Quantower entrega
+        // dados em tempo real (doc oficial), incluindo o candle aberto, com o high/low
+        // agregado de TODOS os ticks.
+        // `time` = `TimeLeft` (INÍCIO do candle), que é o que o lightweight-charts espera.
+        private static List<object> BuildCandles(Symbol symbol, Period period, int limit, out DateTime lastLeft)
         {
-            string sym = (symbolName ?? "").Trim();
-            var period = ParseHistoryPeriod(periodText);
-            int limit = 300;
-            int.TryParse(limitText, out limit);
-            if (limit < 20) limit = 20;
-            if (limit > 1500) limit = 1500;
-
             var bars = new List<object>();
-            DateTime to = DateTime.UtcNow;
-            DateTime from = to - TimeSpan.FromTicks(period.Duration.Ticks * (long)limit * 2L);
-            // Natureza do volume do símbolo (Real × Tick). Vai junto com os candles pro app
-            // saber se a VWAP pode ser lida como volume de contratos ou tick volume.
-            string volumeType = "";
-            string symbolType = "";
+            lastLeft = DateTime.MinValue;
+            DateTime from = DateTime.UtcNow - TimeSpan.FromTicks(period.Duration.Ticks * (long)limit * 2L);
 
             try
             {
-                var symbol = Core.Instance.Symbols.FirstOrDefault(s => string.Equals(s.Name, sym, StringComparison.OrdinalIgnoreCase));
-                if (symbol == null)
-                    return ErrorJson("symbol_closed", $"Symbol not found: {sym}", false);
-                volumeType = SafeVolumeType(symbol);
-                symbolType = SafeSymbolType(symbol);
-
-                var history = symbol.GetHistory(period, from, to);
+                var history = symbol.GetHistory(period, from);
                 try
                 {
                     if (history != null)
@@ -1788,21 +1786,21 @@ namespace QuantowerBridge
                         var all = new List<HistoryItemBar>();
                         foreach (var item in history)
                         {
-                            if (item is HistoryItemBar b && b.TimeRight != DateTime.MinValue) all.Add(b);
+                            if (item is HistoryItemBar b && b.TimeLeft != DateTime.MinValue) all.Add(b);
                         }
-                        // A coleção do Quantower é indexada do mais novo para o mais antigo
-                        // (index 0 = bar atual). Ordena por tempo e garante tempos únicos.
-                        all.Sort((a, b) => a.TimeRight.CompareTo(b.TimeRight));
+                        // A coleção do Quantower vem do mais novo pro mais antigo.
+                        all.Sort((a, b) => a.TimeLeft.CompareTo(b.TimeLeft));
                         int start = Math.Max(0, all.Count - limit);
                         DateTime lastTime = DateTime.MinValue;
                         for (int i = start; i < all.Count; i++)
                         {
                             var b = all[i];
-                            if (b.TimeRight <= lastTime) continue;
-                            lastTime = b.TimeRight;
+                            if (b.TimeLeft <= lastTime) continue;
+                            lastTime = b.TimeLeft;
+                            lastLeft = b.TimeLeft;
                             bars.Add(new
                             {
-                                time = b.TimeRight.ToString("O"),
+                                time = b.TimeLeft.ToString("O"),
                                 open = b.Open,
                                 high = b.High,
                                 low = b.Low,
@@ -1822,16 +1820,73 @@ namespace QuantowerBridge
             }
             catch (Exception ex)
             {
-                FileLog($"[HISTORY] {sym} {periodText}: {ex.Message}");
+                FileLog($"[BARS] {symbol?.Name} {period}: {ex.Message}");
             }
+            return bars;
+        }
 
+        private static string BuildHistoryJson(string symbolName, string periodText, string limitText)
+        {
+            string sym = (symbolName ?? "").Trim();
+            var period = ParseHistoryPeriod(periodText);
+            int limit = 300;
+            int.TryParse(limitText, out limit);
+            if (limit < 20) limit = 20;
+            if (limit > 1500) limit = 1500;
+
+            var symbol = Core.Instance.Symbols.FirstOrDefault(s => string.Equals(s.Name, sym, StringComparison.OrdinalIgnoreCase));
+            if (symbol == null)
+                return ErrorJson("symbol_closed", $"Symbol not found: {sym}", false);
+
+            DateTime lastLeft;
+            var bars = BuildCandles(symbol, period, limit, out lastLeft);
             return JsonSerializer.Serialize(new
             {
                 symbol = sym,
                 period = (periodText ?? "5m").Trim().ToLowerInvariant(),
                 count = bars.Count,
-                volumeType,
-                symbolType,
+                volumeType = SafeVolumeType(symbol),
+                symbolType = SafeSymbolType(symbol),
+                bars,
+                timestamp = DateTime.UtcNow.ToString("O")
+            }, JsonOptions);
+        }
+
+        // ── /bar: candle EM FORMAÇÃO + os últimos fechados (poll curto do app) ──
+        // Resposta mínima (3 candles por padrão). É o que permite o app atualizar o candle
+        // atual a cada 250–800ms com o OHLC REAL da plataforma, sem baixar 300 candles por
+        // poll e sem amostrar o preço (wick amostrada é wick errada).
+        private static string BuildBarJson(string symbolName, string periodText, string limitText)
+        {
+            string sym = (symbolName ?? "").Trim();
+            var period = ParseHistoryPeriod(periodText);
+            int limit = 3;
+            int.TryParse(limitText, out limit);
+            if (limit < 1) limit = 1;
+            if (limit > 20) limit = 20;
+
+            var symbol = Core.Instance.Symbols.FirstOrDefault(s => string.Equals(s.Name, sym, StringComparison.OrdinalIgnoreCase));
+            if (symbol == null)
+                return ErrorJson("symbol_closed", $"Symbol not found: {sym}", false);
+
+            DateTime lastLeft;
+            var bars = BuildCandles(symbol, period, limit, out lastLeft);
+            double tick = 0;
+            try { tick = symbol.TickSize; } catch { }
+            // `forming`: a última barra ainda não fechou → o OHLC dela é autoritativo.
+            bool forming = bars.Count > 0
+                && lastLeft != DateTime.MinValue
+                && lastLeft + period.Duration > DateTime.UtcNow;
+
+            return JsonSerializer.Serialize(new
+            {
+                symbol = sym,
+                period = (periodText ?? "1m").Trim().ToLowerInvariant(),
+                count = bars.Count,
+                volumeType = SafeVolumeType(symbol),
+                symbolType = SafeSymbolType(symbol),
+                tickSize = tick > 0 ? (double?)tick : null,
+                forming,
                 bars,
                 timestamp = DateTime.UtcNow.ToString("O")
             }, JsonOptions);

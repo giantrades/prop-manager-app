@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CandlestickSeries, LineSeries, CrosshairMode, createChart } from 'lightweight-charts';
+import { CandlestickSeries, LineSeries, LineStyle, CrosshairMode, createChart } from 'lightweight-charts';
 import { fmtMoney } from '@apps/ui/currency';
 import {
   applyLiveTick,
+  barBucket,
   barsPatch,
   decimalsOf,
   detectVolumeBasis,
@@ -10,6 +11,7 @@ import {
   isForexSymbol,
   lastVwapValue,
   levelMetrics,
+  mergeBarTail,
   periodSeconds,
   snapToTick,
   tickFromPrecision,
@@ -44,6 +46,13 @@ function fmtPrice(v, precision = 2) {
   const n = Number(v);
   if (!Number.isFinite(n)) return '—';
   return n.toLocaleString('pt-BR', { minimumFractionDigits: precision, maximumFractionDigits: precision });
+}
+
+/** Quantidade enxuta (5, 0,5, 12,25). */
+function fmtQty(v) {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return '—';
+  return n.toLocaleString('pt-BR', { maximumFractionDigits: 4 });
 }
 
 function pricePrecision(bars) {
@@ -93,7 +102,7 @@ export default function PositionChart({ position, order, adapter, online, pointV
   const [showVwap, setShowVwap] = useState(true);
   const [vwapInfo, setVwapInfo] = useState({ hasVolume: false, value: null });
   const [volumeBasis, setVolumeBasis] = useState('unknown');
-  const [lines, setLines] = useState({ sl: null, tp: null, entry: null, current: null, paneW: 0 });
+  const [lines, setLines] = useState({ sl: null, tp: null, entry: null, paneW: 0 });
 
   const wrapRef = useRef(null);
   const chartRef = useRef(null);
@@ -106,6 +115,11 @@ export default function PositionChart({ position, order, adapter, online, pointV
   const tickRef = useRef(null);
   /** Barras exatamente como estão DESENHADAS no chart (base do diff incremental). */
   const screenBarsRef = useRef([]);
+  /**
+   * `true` quando o bridge entrega o candle EM FORMAÇÃO com OHLC do agregador do
+   * Quantower (`/bar`). Aí o tick NÃO pode inventar wick: o high/low é da plataforma.
+   */
+  const barsAuthoritativeRef = useRef(false);
   const tickSizeRef = useRef(0.01);
   const fitRef = useRef(true);
   const periodRef = useRef(period);
@@ -206,7 +220,12 @@ export default function PositionChart({ position, order, adapter, online, pointV
       borderVisible: false,
       wickUpColor: UP,
       wickDownColor: DOWN,
-      priceLineVisible: false,
+      // A linha do preço atual fica nativa (a etiqueta da régua é a do próprio chart) —
+      // antes era uma faixa DOM que brigava com a régua.
+      priceLineVisible: true,
+      priceLineColor: 'rgba(120,190,255,0.45)',
+      priceLineWidth: 1,
+      priceLineStyle: LineStyle.Dashed,
       lastValueVisible: true,
       autoscaleInfoProvider: (original) => {
         const base = original();
@@ -303,8 +322,9 @@ export default function PositionChart({ position, order, adapter, online, pointV
     setVwapInfo((p) => (p.hasVolume === true && p.value === value ? p : { hasVolume: true, value }));
   }, []);
 
-  // Preço ao vivo direto no candle em formação: ele acompanha o mercado entre os polls
-  // do histórico (antes só andava de 5 em 5 segundos).
+  // Preço ao vivo direto no candle em formação (MODO ANTIGO, bridge sem `/bar`):
+  // ele acompanha o mercado entre os polls do histórico. Com `/bar`, quem manda no OHLC
+  // é o agregador da plataforma — aqui só registramos o preço.
   const applyTick = useCallback((price) => {
     const series = seriesRef.current;
     if (!series) return;
@@ -312,6 +332,7 @@ export default function PositionChart({ position, order, adapter, online, pointV
     if (!(p > 0)) return;
     const at = Date.now();
     tickRef.current = { price: p, at };
+    if (barsAuthoritativeRef.current) return;
     const next = applyLiveTick(
       screenBarsRef.current, p, at / 1000, periodSeconds(periodRef.current),
     );
@@ -352,6 +373,7 @@ export default function PositionChart({ position, order, adapter, online, pointV
     // Troca de símbolo/período: zera o desenhado e descarta a cotação do símbolo anterior.
     screenBarsRef.current = [];
     tickRef.current = null;
+    barsAuthoritativeRef.current = false;
     fitRef.current = true;
     paintBars([], { force: true });
     paintVwap([], { tail: false });
@@ -361,8 +383,10 @@ export default function PositionChart({ position, order, adapter, online, pointV
     setLoading(true);
     // Enquanto os candles não chegam, o nome já dá um palpite (forex = tick volume).
     setVolumeBasis(isForexSymbol(symbol) ? 'tick' : 'unknown');
-    // 1m precisa de poll curto pra abrir candle novo; 4h/1d não.
+    // 1m precisa de poll curto pra abrir candle novo; 4h/1d não. Quando o `/bar` está
+    // entregando o candle em formação, o `/history` só serve pra manter a janela: 10s.
     const pollMs = period === '1m' ? 2000 : period === '5m' ? 3000 : 5000;
+    const slowMs = 10000;
 
     const load = async (silent) => {
       try {
@@ -370,12 +394,11 @@ export default function PositionChart({ position, order, adapter, online, pointV
         if (!alive) return;
         // Compat: versões anteriores devolviam só o array de candles.
         const data = Array.isArray(res) ? res : (res?.bars ?? []);
-        // O snapshot do histórico pode NÃO incluir o candle em formação (o bridge só
-        // devolve candles fechados em algumas versões/mercados). Reaplicamos o último
-        // preço ao vivo por cima: sem isso o candle sintético do tick some a cada poll
-        // e o gráfico pisca/"volta" o candle atual.
+        // Sem `/bar`, o snapshot pode NÃO incluir o candle em formação (bridge antigo).
+        // Aí reaplicamos o último preço por cima pra não "voltar" o candle atual a cada
+        // poll. Com `/bar`, o candle em formação já vem do agregador da plataforma.
         const t = tickRef.current;
-        const fresh = t && Date.now() - t.at < 15000;
+        const fresh = !barsAuthoritativeRef.current && t && Date.now() - t.at < 15000;
         const next = fresh
           ? (applyLiveTick(data, t.price, Date.now() / 1000, pSec) ?? data)
           : data;
@@ -402,7 +425,7 @@ export default function PositionChart({ position, order, adapter, online, pointV
       } finally {
         if (alive) {
           setLoading(false);
-          timer = setTimeout(() => load(true), pollMs);
+          timer = setTimeout(() => load(true), barsAuthoritativeRef.current ? slowMs : pollMs);
         }
       }
     };
@@ -419,7 +442,7 @@ export default function PositionChart({ position, order, adapter, online, pointV
       if (!alive) return;
       // Aba oculta ou pedido em andamento: não empilha chamadas no bridge.
       if (inFlight || (typeof document !== 'undefined' && document.hidden)) {
-        timer = setTimeout(loop, 1000);
+        timer = setTimeout(loop, 800);
         return;
       }
       inFlight = true;
@@ -438,12 +461,57 @@ export default function PositionChart({ position, order, adapter, online, pointV
         }
       } catch { /* cotação é opcional */ } finally {
         inFlight = false;
-        if (alive) timer = setTimeout(loop, 1000);
+        if (alive) timer = setTimeout(loop, 800);
       }
     };
     loop();
     return () => { alive = false; if (timer) clearTimeout(timer); };
   }, [adapter, symbol, applyTick]);
+
+  // Candle EM FORMAÇÃO do agregador do Quantower (`/bar`, bridge 2.1.6+).
+  // É o que resolve a wick: o high/low vem de TODOS os ticks que a plataforma agregou,
+  // não de uma amostra do último preço. A resposta tem só 3 candles, então dá pra
+  // consultar a cada 250–1200ms sem pesar.
+  useEffect(() => {
+    if (!adapter || !symbol || typeof adapter.getBar !== 'function') return undefined;
+    let alive = true;
+    let timer = null;
+    let inFlight = false;
+    const pSec = periodSeconds(period);
+    const fastMs = period === '1m' ? 250
+      : period === '5m' ? 400
+        : period === '15m' || period === '30m' ? 700 : 1200;
+
+    const loop = async () => {
+      if (!alive) return;
+      if (inFlight || (typeof document !== 'undefined' && document.hidden)) {
+        timer = setTimeout(loop, fastMs);
+        return;
+      }
+      inFlight = true;
+      try {
+        const res = await adapter.getBar(symbol, period, 3);
+        if (!alive || !res || !Array.isArray(res.bars) || res.bars.length === 0) return;
+        const merged = mergeBarTail(screenBarsRef.current, res.bars);
+        if (merged !== screenBarsRef.current) {
+          paintBars(merged, {});
+          paintVwap(merged, { tail: true });
+        }
+        // A plataforma entregou o candle do período ATUAL? Então o OHLC (high/low/close)
+        // é dela — o tick não pode inventar wick em cima.
+        const base = screenBarsRef.current;
+        const last = base[base.length - 1];
+        barsAuthoritativeRef.current = typeof res.forming === 'boolean'
+          ? res.forming
+          : (!!last && last.time === barBucket(Date.now() / 1000, pSec));
+      } catch { /* `/bar` é opcional: sem ele o modo antigo continua */ } finally {
+        inFlight = false;
+        if (alive) timer = setTimeout(loop, fastMs);
+      }
+    };
+    loop();
+    return () => { alive = false; if (timer) clearTimeout(timer); };
+  }, [adapter, symbol, period, paintBars, paintVwap]);
 
   useEffect(() => {
     const format = { type: 'price', precision: priceDecimals, minMove: tickSize };
@@ -462,8 +530,8 @@ export default function PositionChart({ position, order, adapter, online, pointV
     vwapRef.current?.applyOptions({ color: vwapColor });
   }, [vwapColor]);
 
-  // Posição das linhas SL/TP/entrada/preço: recalculada só por preço (ref), sem recriar
-  // o timer a cada tick. Pan/zoom no gráfico também é coberto pelo loop.
+  // Posição das linhas SL/TP/entrada: recalculada só por preço (ref), sem recriar o
+  // timer a cada tick. Pan/zoom no gráfico também é coberto pelo loop.
   const recalc = useCallback(() => {
     const series = seriesRef.current;
     const chart = chartRef.current;
@@ -475,18 +543,17 @@ export default function PositionChart({ position, order, adapter, online, pointV
       const c = series.priceToCoordinate(n);
       return Number.isFinite(c) ? c : null;
     };
-    const { sl, tp, entry: e, current: c } = levelsRef.current;
+    const { sl, tp, entry: e } = levelsRef.current;
     const paneW = Math.max(0, el.clientWidth - chart.priceScale('right').width());
     const next = {
       sl: y(sl),
       tp: y(tp),
       entry: y(e),
-      current: y(c),
       paneW,
     };
     setLines((prev) => (
       prev.sl === next.sl && prev.tp === next.tp && prev.entry === next.entry
-      && prev.current === next.current && prev.paneW === next.paneW
+      && prev.paneW === next.paneW
         ? prev
         : next
     ));
@@ -762,8 +829,8 @@ export default function PositionChart({ position, order, adapter, online, pointV
     return ((Number(position.currentPrice) - entry) / entry) * 100 * dir;
   })();
 
-  // ── Leitura das linhas (igual Quantower): "40 tk · -$100" ──────────────────
-  // ticks = distância da entrada; money = PnL da posição/ordem NAQUELE preço.
+  // ── Leitura das linhas (como no Quantower): "-$190,00 · 38 tk" ─────────────
+  // money = PnL da posição/ordem NAQUELE preço; ticks = distância da entrada.
   const metricsOf = (level) => levelMetrics({
     level,
     entry: Number(displayEntry),
@@ -775,10 +842,20 @@ export default function PositionChart({ position, order, adapter, online, pointV
   const infoLine = (level) => {
     const { ticks, money } = metricsOf(level);
     return [
-      ticks != null ? `${ticks} tk` : null,
       money != null ? fmtMoney(money) : null,
+      ticks != null ? `${ticks} tk` : null,
     ].filter(Boolean).join(' · ');
   };
+  // Pedaços da etiqueta (badge) do gráfico, no estilo Quantower da imagem.
+  const levelBits = (level) => {
+    const { ticks, money } = metricsOf(level);
+    return {
+      money: money != null ? fmtMoney(money) : null,
+      ticks: ticks != null ? `${ticks} tk` : null,
+    };
+  };
+  const slBits = levelBits(slPrice);
+  const tpBits = levelBits(tpPrice);
   // Ajuda no toque/hover: deixa claro que o $ é o resultado NO nível e que é bruto.
   const levelTooltip = (level) => {
     const info = infoLine(level);
@@ -869,11 +946,6 @@ export default function PositionChart({ position, order, adapter, online, pointV
 
         <div className="pc-chart" ref={wrapRef}>
           <div className="pc-lines">
-            {lines.current != null && (
-              <div className="pc-guide pc-guide-current" style={{ top: lines.current, width: lines.paneW }}>
-                <span className="pc-guide-tag">{fmtPrice(markPrice, priceDecimals)}</span>
-              </div>
-            )}
             {lines.entry != null && (
               isOrder ? (
                 <div
@@ -881,18 +953,23 @@ export default function PositionChart({ position, order, adapter, online, pointV
                   style={{ top: lines.entry, width: lines.paneW }}
                   onPointerDown={(e) => beginDrag('order', e)}
                   role="slider"
-                  aria-label="Preço da ordem"
+                  aria-label={`Preço da ordem ${fmtPrice(displayEntry, priceDecimals)}`}
                   aria-valuenow={Number(displayEntry) || 0}
                   tabIndex={0}
+                  title={`${fmtPrice(displayEntry, priceDecimals)} · arraste pra mover (SL/TP acompanham)${bracketLine ? ` · ${bracketLine}` : ''}`}
                 >
                   <span className="pc-level-tag">
-                    ordem {orderIsStop ? 'stop' : 'limit'} {fmtPrice(displayEntry, priceDecimals)}
-                    {bracketLine && <em className="pc-level-sub">{bracketLine}</em>}
+                    <b>qtd</b>
+                    <span className="pc-level-sub">{fmtQty(levelQty)}</span>
                   </span>
+                  <span className="pc-level-price">{fmtPrice(displayEntry, priceDecimals)}</span>
                 </div>
               ) : (
                 <div className="pc-guide pc-guide-entry" style={{ top: lines.entry, width: lines.paneW }}>
-                  <span className="pc-guide-tag">entrada {fmtPrice(displayEntry, priceDecimals)}</span>
+                  <span className="pc-level-tag">
+                    <b>entrada</b>
+                  </span>
+                  <span className="pc-level-price">{fmtPrice(displayEntry, priceDecimals)}</span>
                 </div>
               )
             )}
@@ -902,15 +979,17 @@ export default function PositionChart({ position, order, adapter, online, pointV
                 style={{ top: lines.tp, width: lines.paneW }}
                 onPointerDown={(e) => beginDrag('tp', e)}
                 role="slider"
-                aria-label="Take profit"
+                aria-label={`Take profit ${fmtPrice(tpPrice, priceDecimals)}`}
                 aria-valuenow={Number(tpPrice) || 0}
                 tabIndex={0}
                 title={levelTooltip(tpPrice)}
               >
                 <span className="pc-level-tag">
-                  {tpNew ? 'arraste TP' : 'TP'} {fmtPrice(tpPrice, priceDecimals)}
-                  {infoLine(tpPrice) && <em className="pc-level-sub">{infoLine(tpPrice)}</em>}
+                  <b>TP</b>
+                  {tpBits.money && <span className="pc-level-sub">{tpBits.money}</span>}
+                  {tpBits.ticks && <span className="pc-level-sub">{tpBits.ticks}</span>}
                 </span>
+                <span className="pc-level-price">{fmtPrice(tpPrice, priceDecimals)}</span>
               </div>
             )}
             {lines.sl != null && (
@@ -919,15 +998,33 @@ export default function PositionChart({ position, order, adapter, online, pointV
                 style={{ top: lines.sl, width: lines.paneW }}
                 onPointerDown={(e) => beginDrag('sl', e)}
                 role="slider"
-                aria-label="Stop loss"
+                aria-label={`Stop loss ${fmtPrice(slPrice, priceDecimals)}`}
                 aria-valuenow={Number(slPrice) || 0}
                 tabIndex={0}
                 title={levelTooltip(slPrice)}
               >
                 <span className="pc-level-tag">
-                  {slNew ? 'arraste SL' : 'SL'} {fmtPrice(slPrice, priceDecimals)}
-                  {infoLine(slPrice) && <em className="pc-level-sub">{infoLine(slPrice)}</em>}
+                  <b>SL</b>
+                  {slBits.money && <span className="pc-level-sub">{slBits.money}</span>}
+                  {slBits.ticks && <span className="pc-level-sub">{slBits.ticks}</span>}
                 </span>
+                <span className="pc-level-price">{fmtPrice(slPrice, priceDecimals)}</span>
+              </div>
+            )}
+            {/* Marca na RÉGUA de preço (barra vertical da direita), como no Quantower. */}
+            {lines.entry != null && (
+              <div className={`pc-axis ${isOrder ? 'pc-axis-order' : 'pc-axis-entry'}`} style={{ top: lines.entry, left: lines.paneW }}>
+                {fmtPrice(displayEntry, priceDecimals)}
+              </div>
+            )}
+            {lines.tp != null && (
+              <div className="pc-axis pc-axis-tp" style={{ top: lines.tp, left: lines.paneW }}>
+                {fmtPrice(tpPrice, priceDecimals)}
+              </div>
+            )}
+            {lines.sl != null && (
+              <div className="pc-axis pc-axis-sl" style={{ top: lines.sl, left: lines.paneW }}>
+                {fmtPrice(slPrice, priceDecimals)}
               </div>
             )}
           </div>
@@ -1075,22 +1172,30 @@ const PC_CSS = `
 .pc-nudge button { min-height: 34px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.12); background: rgba(255,255,255,0.05); color: var(--text, #e7eaf0); font-size: 12px; font-weight: 700; cursor: pointer; font-variant-numeric: tabular-nums; }
 .pc-chart { position: relative; flex: 1; min-height: 240px; }
 .pc-lines { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 3; }
-.pc-guide { position: absolute; left: 0; height: 1px; margin-top: 0; display: flex; align-items: center; }
-.pc-guide-current { background: rgba(120,190,255,0.75); }
-.pc-guide-entry { background: rgba(180,180,180,0.6); border-top: 1px dashed rgba(180,180,180,0.8); }
-.pc-guide-tag { position: absolute; right: 4px; transform: translateY(-14px); font-size: 9px; color: #cfe6ff; background: rgba(15,19,27,0.85); padding: 1px 5px; border-radius: 4px; border: 1px solid rgba(255,255,255,0.1); white-space: nowrap; }
-.pc-guide-entry .pc-guide-tag { color: var(--muted, #a1a7b3); }
-.pc-level { position: absolute; left: 0; height: 18px; margin-top: -9px; display: flex; align-items: center; pointer-events: auto; cursor: ns-resize; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+/* Entrada do trade: linha tracejada + etiqueta discreta na esquerda. */
+.pc-guide { position: absolute; left: 0; height: 18px; margin-top: -9px; display: flex; align-items: center; gap: 6px; padding-left: 10px; }
+.pc-guide::before { content: ''; position: absolute; left: 0; right: 0; top: 50%; border-top: 1px dashed rgba(180,180,180,0.6); }
+.pc-level { position: absolute; left: 0; height: 18px; margin-top: -9px; display: flex; align-items: center; gap: 6px; padding-left: 10px; pointer-events: auto; cursor: ns-resize; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
 .pc-level:focus-visible { outline: 2px solid rgba(124,92,255,0.9); outline-offset: 2px; }
 .pc-level::before { content: ''; position: absolute; left: 0; right: 0; top: 50%; height: 1px; transform: translateY(-50%); }
 .pc-level-sl::before { background: rgba(255,90,100,0.95); box-shadow: 0 0 8px rgba(231,76,60,0.5); }
 .pc-level-tp::before { background: rgba(80,220,140,0.95); box-shadow: 0 0 8px rgba(46,204,113,0.5); }
 .pc-level-order::before { background: rgba(240,190,60,0.95); box-shadow: 0 0 8px rgba(225,177,44,0.5); }
-.pc-level-tag { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); text-align: right; font-size: 10px; font-weight: 800; padding: 2px 7px; border-radius: 5px; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.pc-level-sub { display: block; font-size: 9px; font-weight: 600; font-style: normal; opacity: 0.85; letter-spacing: 0.1px; }
-.pc-level-sl .pc-level-tag { color: #ffd7d4; background: rgba(231,76,60,0.22); border: 1px solid rgba(231,76,60,0.6); }
-.pc-level-tp .pc-level-tag { color: #c9ffdf; background: rgba(46,204,113,0.18); border: 1px solid rgba(46,204,113,0.6); }
-.pc-level-order .pc-level-tag { color: #fff3c4; background: rgba(225,177,44,0.2); border: 1px solid rgba(225,177,44,0.6); }
+/* Etiqueta (badge) + pílula de preço, coladas uma na outra, na ESQUERDA do painel. */
+.pc-level-tag { position: static; display: inline-flex; align-items: baseline; gap: 9px; font-size: 10px; font-weight: 800; padding: 2px 8px; border-radius: 5px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.pc-level-tag b { font-weight: 900; letter-spacing: 0.3px; }
+.pc-level-sub { display: inline; font-size: 9.5px; font-weight: 700; font-style: normal; opacity: 0.95; letter-spacing: 0.1px; }
+.pc-level-price { display: inline-flex; align-items: center; padding: 2px 6px; border-radius: 5px; background: rgba(15,19,27,0.92); border: 1px solid rgba(255,255,255,0.16); color: var(--text, #e7eaf0); font-size: 10px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pc-level-sl .pc-level-tag { color: #fff; background: rgba(214,57,57,0.88); border: 1px solid rgba(255,90,100,0.85); }
+.pc-level-tp .pc-level-tag { color: #04210f; background: rgba(46,204,113,0.88); border: 1px solid rgba(80,220,140,0.9); }
+.pc-level-order .pc-level-tag { color: #241a00; background: rgba(230,183,48,0.9); border: 1px solid rgba(240,200,80,0.9); }
+.pc-guide .pc-level-tag { color: #fff; background: rgba(104,113,130,0.72); border: 1px solid rgba(255,255,255,0.18); }
+/* Marca na RÉGUA de preço (barra vertical da direita), como no Quantower. */
+.pc-axis { position: absolute; right: 0; display: flex; align-items: center; justify-content: center; height: 16px; transform: translateY(-50%); z-index: 2; pointer-events: none; overflow: hidden; white-space: nowrap; padding: 0 4px; border-radius: 3px 0 0 3px; font-size: 10px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.pc-axis-sl { background: rgba(231,76,60,0.94); color: #fff; }
+.pc-axis-tp { background: rgba(46,204,113,0.94); color: #06210f; }
+.pc-axis-entry { background: rgba(104,113,130,0.94); color: #fff; }
+.pc-axis-order { background: rgba(230,183,48,0.94); color: #241a00; }
 .pc-level-new { opacity: 0.9; }
 .pc-level-new .pc-level-tag { border-style: dashed; animation: pc-pulse 1.4s ease-in-out infinite; }
 @keyframes pc-pulse { 0%,100% { opacity: 0.65; } 50% { opacity: 1; } }
@@ -1116,8 +1221,11 @@ const PC_CSS = `
 @media (pointer: coarse) {
   /* Alvo de toque maior: a linha continua 1px, mas a área arrastável vira 44px. */
   .pc-level { height: 44px; margin-top: -22px; }
+  .pc-guide { height: 44px; margin-top: -22px; }
   .pc-level::before { height: 2px; }
   .pc-level-tag { font-size: 11px; padding: 4px 8px; }
+  .pc-level-price { font-size: 11px; padding: 4px 7px; }
+  .pc-axis { height: 18px; font-size: 11px; }
   .pc-chip { min-height: 34px; padding: 5px 11px; font-size: 12px; }
   .pc-nudge button, .pc-step { min-height: 44px; }
 }

@@ -65,6 +65,33 @@ function normIso(v) {
 }
 
 /**
+ * Normaliza os candles do bridge pro shape do app: segundos, tempo estritamente
+ * crescente e horário de INÍCIO do período (o lightweight-charts desenha pelo início).
+ */
+function normalizeHistoryBars(rawBars, period) {
+  const out = (rawBars || [])
+    .map((b) => {
+      const iso = normIso(b.time);
+      if (!iso) return null;
+      return {
+        time: Math.floor(new Date(iso).getTime() / 1000),
+        open: Number(b.open),
+        high: Number(b.high),
+        low: Number(b.low),
+        close: Number(b.close),
+        volume: Number(b.volume) || 0,
+        // Nº de ticks do candle (2.1.5+): volume == ticks ⇒ feed de tick volume.
+        ticks: Number(b.ticks) || 0,
+      };
+    })
+    .filter((b) => b && Number.isFinite(b.time) && Number.isFinite(b.close) && b.close > 0)
+    .sort((a, b) => a.time - b.time);
+  const unique = out.filter((b, i) => i === 0 || b.time > out[i - 1].time);
+  // Bridge antiga manda `TimeRight` (fim); se a última barra vier no futuro, o helper desloca.
+  return normalizeBarTimes(unique, periodSeconds(period), Math.floor(Date.now() / 1000));
+}
+
+/**
  * Versão mínima do bridge que este adapter espera (handshake).
  * 04-BRIDGE_V2_SPEC.md: se o bridge reportar versão diferente, mostramos banner
  * "bridge desatualizada" em vez de chamar rotas de contrato desconhecido.
@@ -108,6 +135,8 @@ export class QuantowerAdapter extends BaseAdapter {
     this._versionChecked = false;
     // `undefined` = ainda não testado; `false` = bridge antiga sem `/quote`.
     this._quoteEndpoint = undefined;
+    // Idem para `/bar` (candle em formação quase em tempo real, bridge 2.1.6+).
+    this._barEndpoint = undefined;
   }
 
   _authHeaders() {
@@ -516,40 +545,44 @@ export class QuantowerAdapter extends BaseAdapter {
    * Candles do Quantower para o gráfico de gerenciamento.
    * `period`: 1m | 5m | 15m | 30m | 1h | 4h | 1d.
    *
-   * O bridge manda `TimeRight` (FIM do candle) e o candle em formação vinha com timestamp
-   * no FUTURO — o lightweight-charts desenha pelo INÍCIO e o candle atual ficava congelado
-   * (não acompanhava o mercado). `normalizeBarTimes` converte pro início do período.
-   *
    * Retorno: `{ bars, volumeType, symbolType }`. `volumeType`/`symbolType` vêm do bridge
    * 2.1.5+ e dizem se o volume é real ou contagem de ticks (para a VWAP).
    */
   async getHistory(symbol, period = '5m', limit = 300) {
     const data = await this._fetch('/history', { symbol, period, limit }, 15000);
     this._markSynced();
-    const out = (data.bars || [])
-      .map((b) => {
-        const iso = normIso(b.time);
-        if (!iso) return null;
-        return {
-          time: Math.floor(new Date(iso).getTime() / 1000),
-          open: Number(b.open),
-          high: Number(b.high),
-          low: Number(b.low),
-          close: Number(b.close),
-          volume: Number(b.volume) || 0,
-          // Nº de ticks do candle (2.1.5+): volume == ticks ⇒ feed de tick volume.
-          ticks: Number(b.ticks) || 0,
-        };
-      })
-      .filter((b) => b && Number.isFinite(b.time) && Number.isFinite(b.close) && b.close > 0)
-      .sort((a, b) => a.time - b.time);
-    // lightweight-charts exige tempos estritamente crescentes.
-    const unique = out.filter((b, i) => i === 0 || b.time > out[i - 1].time);
     return {
-      bars: normalizeBarTimes(unique, periodSeconds(period), Math.floor(Date.now() / 1000)),
+      bars: normalizeHistoryBars(data.bars, period),
       volumeType: data.volumeType || null,
       symbolType: data.symbolType || null,
     };
+  }
+
+  /**
+   * Candles QUENTES (bridge 2.1.6+): o candle em formação + os últimos fechados, direto
+   * do agregador do Quantower, sem o custo do `/history` de 300 barras. É o que dá wick
+   * exata e baixa latência — o app só consulta isso de 250 a 800ms.
+   * Bridge antiga (404) → desliga a rota e o app volta ao modo anterior.
+   */
+  async getBar(symbol, period = '1m', limit = 3) {
+    const sym = String(symbol || '').trim().toUpperCase();
+    if (!sym || this._barEndpoint === false) return null;
+    try {
+      const data = await this._fetch('/bar', { symbol: sym, period, limit }, 4000);
+      this._barEndpoint = true;
+      return {
+        bars: normalizeHistoryBars(data.bars, period),
+        // `true` = a última barra ainda está aberta; o OHLC dela é autoritativo.
+        forming: typeof data.forming === 'boolean' ? data.forming : null,
+        tickSize: Number(data.tickSize) > 0 ? Number(data.tickSize) : null,
+        volumeType: data.volumeType || null,
+        symbolType: data.symbolType || null,
+      };
+    } catch (err) {
+      // 404 = bridge sem `/bar`. Outros erros: tenta de novo no próximo ciclo.
+      if (/Bridge returned 404/.test(String(err?.message || ''))) this._barEndpoint = false;
+      return null;
+    }
   }
 
   // ── Opções (F3) — DOCS/04_STAGE3_TRADING_OS/06-OPTIONS_BRIDGE_SPEC.md ──────

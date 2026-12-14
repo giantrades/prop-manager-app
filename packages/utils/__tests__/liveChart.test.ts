@@ -11,6 +11,7 @@ import {
   isForexSymbol,
   lastVwapValue,
   levelMetrics,
+  mergeBarTail,
   normalizeBarTimes,
   periodSeconds,
   snapToTick,
@@ -207,6 +208,41 @@ describe('inferPointValue', () => {
 
   it('sem movimento/PnL → null', () => {
     expect(inferPointValue({ entry: 100, current: 100, qty: 1, grossPnl: 0 })).toBeNull();
+  });
+});
+
+describe('mergeBarTail (candles quentes do /bar)', () => {
+  const barT = (time: number, close: number, high = close + 1, low = close - 1): ChartBar => ({
+    time, open: close, high, low, close, volume: 5, ticks: 5,
+  });
+
+  it('substitui o candle em formação quando o OHLC muda', () => {
+    const prev = [barT(60, 10), barT(120, 11)];
+    const out = mergeBarTail(prev, [barT(120, 12, 13, 9)]);
+    expect(out).toHaveLength(2);
+    expect(out[1].close).toBe(12);
+    expect(out[1].high).toBe(13);
+  });
+
+  it('acrescenta candle novo no fim (abertura do período)', () => {
+    const prev = [barT(60, 10)];
+    const out = mergeBarTail(prev, [barT(120, 11), barT(180, 12)]);
+    expect(out.map((b) => b.time)).toEqual([60, 120, 180]);
+  });
+
+  it('ignora barra mais velha que a janela (quem manda é o /history)', () => {
+    const prev = [barT(60, 10), barT(120, 11)];
+    expect(mergeBarTail(prev, [barT(0, 9)])).toBe(prev);
+  });
+
+  it('nada mudou → mesma referência (sem redraw)', () => {
+    const prev = [barT(60, 10), barT(120, 11)];
+    expect(mergeBarTail(prev, [{ ...prev[1] }])).toBe(prev);
+  });
+
+  it('lista vazia à esquerda começa pela cauda', () => {
+    const tail = [barT(60, 10)];
+    expect(mergeBarTail([], tail)).toEqual(tail);
   });
 });
 

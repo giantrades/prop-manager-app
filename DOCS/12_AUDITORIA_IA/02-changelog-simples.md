@@ -236,3 +236,23 @@
   índice e cripto CFD. Aí a linha fica neon pra você lembrar que aquela ponderação é por
   atividade, não por contratos negociados. (Bridge 2.1.5 manda `ticks` + `volumeType`.)
 
+---
+
+## Correções — wick do candle e velocidade do gráfico
+
+- **A causa da wick errada**: o bridge pedia o histórico com **data final fixa** (`to = agora`)
+  e o Quantower devolvia só candles **fechados** — o candle em formação ficava de fora e o
+  app "inventava" esse candle amostrando o último preço 1×/s. Wick nasce de **todo** tick, não
+  de uma amostra: daí o desenho estranho e o atraso de até 1 período.
+- **Agora o candle em formação vem do agregador da plataforma**: `GetHistory` é chamado **sem**
+  data final (a doc do Quantower chama isso de "real-time data") e o horário do candle passou a
+  ser o **início** (`TimeLeft`). Nova rota **`/bar`** devolve só 3 candles e o app consulta a
+  cada **250ms** (1m) / 400ms (5m) / 700ms (15m/30m) / 1,2s (maiores): **wick exata**, com
+  latência de fração de segundo. O `/history` de 300 candles só mantém a janela (10s).
+- **O tick não mexe mais no high/low quando a plataforma já manda o candle aberto** — evita
+  wick "amostrada" e candle que encolhe. Sem `/bar` (bridge antigo), o modo anterior continua.
+- **Etiquetas do gráfico no estilo Quantower**: SL/TP/ordem/entrada ficam na **esquerda** com
+  margem, linha até a direita e uma **marca na régua de preço** (barra da direita). Informação
+  enxuta: `SL  -$190,00  38 tk` + pílula do preço; a ordem mostra só a **quantidade** (o tipo
+  você já sabe pela posição em relação ao preço). O preço atual virou a linha nativa do chart.
+

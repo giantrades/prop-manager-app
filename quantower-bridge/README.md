@@ -62,15 +62,25 @@ Abra no browser: `http://localhost:8787/status`
 | `/orders` | GET | Ordens pendentes |
 | `/symbols` | GET | Instrumentos negociáveis (`?q=` filtra por nome) — autocomplete no app |
 | `/quote` | GET | Cotação de UM símbolo (`?symbol=`) → `{ symbol, last, bid, ask, tickSize, volumeType, symbolType }` (barato, pro candle em formação) |
+| `/bar` | GET | **Candle em formação** + últimos fechados (`?symbol=&period=&limit=3`) → `{ bars, forming, tickSize, volumeType, symbolType }`. Poll curto (250–800ms) do gráfico |
 | `/history` | GET | Candles (`?symbol=&period=1m\|5m\|15m\|30m\|1h\|4h\|1d&limit=300`) para o gráfico de gerenciamento |
 | `/stream` | GET (SSE) | Stream contínuo de posições+ordens (`text/event-stream`, ~1.5s). Auth por `?token=` (EventSource não manda header) |
 
-> **Gráfico de posição** (v2.1.4): `/history` usa `Symbol.GetHistory` do próprio
-> Quantower (mesma fonte do gráfico dele), devolve `{ symbol, period, count, bars:[
-> { time, open, high, low, close, volume }] }` em ordem cronológica. O app aplica o
-> preço de `/quote` (~1s) no candle em formação — o candle acompanha o mercado entre os
-> polls do histórico — e usa `tickSize` para encaixar SL/TP no tick real e mostrar a
-> distância em **ticks + dinheiro** na linha (como no Quantower).
+> **Gráfico de posição** (v2.1.6): `/history` e `/bar` chamam `Symbol.GetHistory(period, from)`
+> **sem `toTime`** — com o limite direito a plataforma devolve um intervalo fechado e o
+> candle em formação fica de fora (o app precisava "inventar" o candle com o último preço;
+> era isso que deixava a wick errada e o candle atrasado). Sem `to`, o Quantower entrega
+> **dados em tempo real**, incluindo o candle aberto, com high/low agregados de TODOS os
+> ticks.
+>
+> **`time` = `TimeLeft`** (INÍCIO do candle), que é o que o lightweight-charts desenha.
+>
+> **`/bar`** (v2.1.6) devolve só 3 candles pra o app consultar a cada 250–800ms e manter o
+> candle atual quente e com wick exata. `forming: true` avisa que a última barra ainda está
+> aberta (o app então não deixa o tick "inventar" high/low).
+>
+> O app ainda aplica o preço de `/quote` (~800ms) na linha de preço e usa `tickSize` para
+> encaixar SL/TP no tick real e mostrar a distância em **ticks + dinheiro**.
 >
 > **VWAP**: calculada no app a partir do `volume` dos candles acima (média ponderada,
 > `(H+L+C)/3 × volume`), ancorada na sessão. Não depende de rota nova; se o feed devolver

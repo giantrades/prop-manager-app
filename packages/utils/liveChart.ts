@@ -76,7 +76,44 @@ function sameBar(a: ChartBar, b: ChartBar): boolean {
     && a.high === b.high
     && a.low === b.low
     && a.close === b.close
-    && (a.volume ?? 0) === (b.volume ?? 0);
+    && (a.volume ?? 0) === (b.volume ?? 0)
+    && (a.ticks ?? 0) === (b.ticks ?? 0);
+}
+
+/**
+ * Aplica no fim da janela as barras "quentes" que o bridge manda em `/bar`
+ * (o candle EM FORMAÇÃO + os 2 fechados, direto do agregador do Quantower).
+ *
+ * Regras: casa por `time`, substitui quando algo mudou, acrescenta quando o horário é
+ * novo no fim e IGORA barra mais velha que a janela (o `/history` é quem cuida do
+ * histórico). Devolve a MESMA referência quando nada mudou (evita redraw).
+ */
+export function mergeBarTail(prev: ChartBar[], tail: ChartBar[]): ChartBar[] {
+  if (!Array.isArray(tail) || tail.length === 0) return prev;
+  if (!Array.isArray(prev) || prev.length === 0) return tail.slice();
+  const out = prev.slice();
+  const indexByTime = new Map<number, number>();
+  out.forEach((b, i) => indexByTime.set(b.time, i));
+  let changed = false;
+  let lastTime = out[out.length - 1].time;
+  for (const b of tail) {
+    if (!Number.isFinite(b?.time)) continue;
+    const i = indexByTime.get(b.time);
+    if (i != null) {
+      if (!sameBar(out[i], b)) {
+        out[i] = { ...b };
+        changed = true;
+      }
+      continue;
+    }
+    if (b.time > lastTime) {
+      out.push({ ...b });
+      indexByTime.set(b.time, out.length - 1);
+      lastTime = b.time;
+      changed = true;
+    }
+  }
+  return changed ? out : prev;
 }
 
 /**
