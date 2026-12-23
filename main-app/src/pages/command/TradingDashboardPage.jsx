@@ -25,6 +25,7 @@ import {
 import { usePeriod } from '@apps/state';
 import AccountPicker from '../../AccountPicker';
 import { useEntityDrawer } from '@apps/ui/EntityDrawer';
+import StrategyRobotSummary from '../../StrategyRobotSummary';
 
 function fmtPct(v) {
   if (v == null || Number.isNaN(v)) return '—';
@@ -295,6 +296,8 @@ export default function TradingDashboardPage() {
         <AccountPicker selected={acctSel} onChange={setAcctSel} />
       </ModuleTabsWithPeriod>
       {error && <ActionableError stale error={error} onRetry={reload} label="o Trading" />}
+
+      <StrategyRobotSummary title="Estratégias & Robôs" />
 
       <div className="td-cards">
         <StatCard label="PnL total" value={fmtMoney(stats.pnlTotal, 'USD')} sub={`${stats.trades.length} trades`} color={stats.pnlTotal >= 0 ? '#10b981' : '#ef4444'} glow={stats.pnlTotal >= 0 ? 'rgba(16,185,129,0.15)' : 'rgba(239,68,68,0.15)'} />

@@ -52,6 +52,9 @@ DOCS/
     portfolio/00-spec.md           <- dados LIVE + melhorias/ (4 itens)
     propfirm/00-spec.md            <- Prop/Firm + melhorias/ (4 itens)
     options/00-spec.md             <- Options Analytics (Quantower-like) + renda/portfólio — SPEC APROVADA + melhorias/ (7 itens)
+    strategy-research/00-spec.md    <- Research Lab: edge, dados, backtest e continuidade da automação
+    strategy-research/01-python-engine.md      <- motor determinístico, backtest e robôs Python
+    strategy-research/02-handoff-completo.md   <- handoff completo: mudanças, faltas, roadmap e prompts p/ IA
   12_AUDITORIA_IA/                 <- auditoria externa (PDF) + analise critica + backlog rastreavel
     00-analise-auditoria-profissional.md  <- leitura critica por modulo (o que faz sentido/adiar)
     01-backlog.md                  <- MEMORIA: checklist de execucao (P0/P1/P2) - marcar [x] ao fazer

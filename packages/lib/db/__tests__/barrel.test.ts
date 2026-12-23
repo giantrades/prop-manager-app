@@ -67,7 +67,7 @@ describe('barrel @apps/lib/db — consumo sem circular import', () => {
     expect(typeof deriveJournalEvents).toBe('function');
   });
 
-  it('STORE_NAMES contém os 15 stores do contrato', () => {
+  it('STORE_NAMES contém os stores do contrato e o catálogo local de pesquisa', () => {
     expect(STORE_NAMES).toEqual([
       'accounts',
       'prop_extensions',
@@ -83,6 +83,11 @@ describe('barrel @apps/lib/db — consumo sem circular import', () => {
       'option_legs',
       'option_templates',
       'option_chain',
+      'researchExamples',
+      'strategies',
+      'robots',
+      'strategyRules',
+      'backtestRuns',
       'meta',
     ]);
   });

@@ -3,3 +3,10 @@ dist/
 **/.env*
 !**/.env.example
 .DS_Store
+
+# Local research datasets/paper state (market data and runtime state)
+research-workspace/
+
+# Python bytecode
+__pycache__/
+*.py[cod]

@@ -54,6 +54,27 @@ describe('seedDemoData', () => {
     expect(txs.filter((t) => t.kind === 'option_premium')).toHaveLength(2);
   });
 
+  it('clearDemoData remove resquícios do seed mesmo sem demo:ids e preserva firms', async () => {
+    const { ds, chain } = makeEngine();
+    await seedDemoData(ds, chain);
+    // Simula o caso em que o marcador local se perdeu (ex.: limpou antes, nuvem devolveu).
+    await ds.meta.setKey('demo:ids', null);
+    await ds.accounts.put(
+      { id: 'acct-user', kind: 'bank', name: 'Meu Banco', currency: 'BRL', hidden: false, defaultWeight: 1, updatedAt: new Date().toISOString(), deviceId: 'x', version: 0 },
+      { source: 'local' },
+    );
+    await clearDemoData(ds);
+    expect((await ds.accounts.list()).map((a) => a.id)).toEqual(['acct-user']);
+    expect(await ds.trades.list()).toHaveLength(0);
+    expect(await ds.positions.list()).toHaveLength(0);
+    expect(await ds.transactions.list()).toHaveLength(0);
+    expect(await ds.payouts.list()).toHaveLength(0);
+    expect(await ds.optionLegs.list()).toHaveLength(0);
+    expect(await ds.optionChain.list()).toHaveLength(0);
+    // Firms são cadastro do usuário — não são apagadas junto com o demo.
+    expect((await listFirms(ds)).map((f) => f.name)).toEqual(expect.arrayContaining(['FTMO']));
+  });
+
   it('conta própria liga hasUserData; clearDemoData remove só o demo e desliga', async () => {
     const { ds, chain } = makeEngine();
     await seedDemoData(ds, chain);

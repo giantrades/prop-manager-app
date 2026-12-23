@@ -122,6 +122,11 @@ function computeStrategyMetrics(strategyId: string, subset: Trade[]): StrategyMe
   };
 }
 
+/** Metrics for any pre-filtered subset, sharing the exact strategy aggregation formulas. */
+export function tradeSubsetMetrics(label: string, subset: Trade[]): StrategyMetrics {
+  return computeStrategyMetrics(label, subset);
+}
+
 /** Métricas para TODAS as estratégias presentes nos trades. */
 export function allStrategyMetrics(trades: Trade[]): StrategyMetrics[] {
   const ids = new Set(trades.map((t) => t.strategyId).filter((s): s is string => !!s));

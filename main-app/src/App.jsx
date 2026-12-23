@@ -76,6 +76,10 @@ const JournalPage = lazyRetry(pageLoaders['/journal']);
 const TradesPage = lazyRetry(pageLoaders['/trades']);
 const OptionsPage = lazyRetry(pageLoaders['/options']);
 const PlaybookPage = lazyRetry(pageLoaders['/playbook']);
+const StrategyResearchPage = lazyRetry(pageLoaders['/strategy-research']);
+const BacktestReviewPage = lazyRetry(pageLoaders['/backtest-review']);
+const StrategiesPage = lazyRetry(pageLoaders['/strategies']);
+const RobotsPage = lazyRetry(pageLoaders['/robots']);
 const AccountsPage = lazyRetry(pageLoaders['/accounts']);
 const PayoutsPage = lazyRetry(pageLoaders['/payouts']);
 const SettingsPage = lazyRetry(pageLoaders['/settings']);
@@ -340,6 +344,11 @@ export default function App() {
             <Route path="/trades" element={<TradesPage />} />
             <Route path="/options" element={<OptionsPage />} />
             <Route path="/playbook" element={<PlaybookPage />} />
+            <Route path="/strategy-research" element={<StrategyResearchPage />} />
+            <Route path="/backtest-review" element={<BacktestReviewPage />} />
+            <Route path="/strategies" element={<StrategiesPage />} />
+            <Route path="/automation" element={<RobotsPage />} />
+            <Route path="/robots" element={<Navigate to="/automation" replace />} />
 
             {/* Money OS (engine-driven) */}
             <Route path="/accounts" element={<AccountsPage />} />

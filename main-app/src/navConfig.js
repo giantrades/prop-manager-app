@@ -34,6 +34,7 @@ import {
   Search,
   Bitcoin,
   Newspaper,
+  FlaskConical,
 } from "lucide-react";
 
 /* Âncoras enxutas: Market absorve Macro + Crypto (sub-abas agrupadas) e Scanner
@@ -106,6 +107,10 @@ export const MODULES = [
       { to: "/trades", label: "Trades", icon: ListOrdered, keywords: "trades lista tabela importar exportar csv editar excluir" },
       { to: "/options", label: "Opções", icon: Sigma, keywords: "opções options chain gregas delta gamma theta vega payoff strike calls puts renda covered call analyzer" },
       { to: "/live-positions", label: "Positions & Orders", icon: TrendingUp, keywords: "posições abertas ordens live stoploss takeprofit fechar cancelar" },
+      { to: "/strategy-research", label: "Research Lab", icon: FlaskConical, keywords: "strategy research laboratório edge backtest setup estratégia pesquisa" },
+      { to: "/backtest-review", label: "Backtests", icon: LineChart, keywords: "backtest validação operações trades rr risco retorno gráfico estratégia revisar" },
+      { to: "/strategies", label: "Estratégias", icon: Target, keywords: "estratégias strategies cards winrate avg r profit factor expectancy edge robôs" },
+      { to: "/automation", label: "Automation", icon: Zap, keywords: "automação automation robôs robots bots python capital estratégia paper live operando" },
     ],
   },
   {

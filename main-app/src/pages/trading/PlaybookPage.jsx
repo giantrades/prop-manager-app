@@ -7,7 +7,8 @@ import ModuleTabs from '../../ModuleTabs';
 import usePageData from '../../usePageData';
 import {
   allStrategyMetrics,
-  deleteStrategyClean,
+  strategyMetrics,
+  deleteTradingStrategyClean,
   getChecklistTemplate,
   getDayCheck,
   setDayCheck,
@@ -23,11 +24,12 @@ export function PlaybookPanel() {
   const financeRef = useRef(finance);
   financeRef.current = finance;
   const { loading, data, reload: load } = usePageData('playbook', async (f) => {
-    const [t, tpl, chk, ent] = await Promise.all([
+    const [t, tpl, chk, ent, strategyEntities] = await Promise.all([
       f.ds.trades.list(),
       getChecklistTemplate(f.ds),
       getDayCheck(f.ds),
       getDiaryEntry(f.ds),
+      f.ds.strategies.list(),
     ]);
     // Dia × R: últimos 14 dias com trade fechado.
     const byDay = new Map();
@@ -42,10 +44,17 @@ export function PlaybookPanel() {
       const d = await getDiaryEntry(f.ds, `${day}T12:00:00Z`);
       diaryRows.push({ date: day, sleep: d?.sleep ?? null, mood: d?.mood ?? null, fomo: d?.fomo ?? null, r: Number(byDay.get(day).toFixed(2)) });
     }
-    return { trades: t, metrics: allStrategyMetrics(t), template: tpl, checked: chk, entry: ent, diaryRows };
+    const legacyMetrics = allStrategyMetrics(t);
+    const entityIds = new Set(strategyEntities.map((s) => s.id));
+    const metrics = [
+      ...strategyEntities.map((s) => strategyMetrics(s.id, t)),
+      ...legacyMetrics.filter((m) => !entityIds.has(m.strategyId)),
+    ];
+    return { trades: t, metrics, strategyNames: Object.fromEntries(strategyEntities.map((s) => [s.id, s.name])), template: tpl, checked: chk, entry: ent, diaryRows };
   });
   const trades = data?.trades ?? [];
   const metrics = data?.metrics ?? [];
+  const strategyNames = data?.strategyNames ?? {};
   const template = data?.template ?? [];
   const entry = data?.entry ?? null;
   const diaryRows = data?.diaryRows ?? [];
@@ -68,7 +77,7 @@ export function PlaybookPanel() {
   const handleUnlink = useCallback(async (strategyId) => {
     const f = financeRef.current;
     if (!f) return;
-    await deleteStrategyClean(f.ds, strategyId);
+    await deleteTradingStrategyClean(f.ds, strategyId);
     load();
   }, [load]);
 
@@ -76,7 +85,7 @@ export function PlaybookPanel() {
     <>
       <PreTradeChecklist items={template} checked={checked} onToggle={handleToggle} loading={loading} />
       <div className="pb-section-title">Setups (edge por estratégia)</div>
-      <Strategies metrics={metrics} onUnlink={handleUnlink} loading={loading} />
+      <Strategies metrics={metrics} names={strategyNames} onUnlink={handleUnlink} loading={loading} />
       <div className="pb-section-title">Diário emocional</div>
       <EmotionalDiary entry={entry} rows={diaryRows} onSave={handleSaveDiary} loading={loading} />
     </>

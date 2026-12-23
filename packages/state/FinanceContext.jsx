@@ -17,6 +17,8 @@ import {
   createSupabaseSync,
   makeSupabaseSyncEngine,
   isSyncedMetaKey,
+  isSeedDemoRecord,
+  isSeedDemoMeta,
   EVENTS,
 } from '@apps/lib/db';
 import { supabase } from '@apps/supabase/client';
@@ -58,6 +60,9 @@ const STORE_BY_ENTITY = {
   tax_record: 'tax_records',
   snapshot_networth: 'snapshots_networth',
   firm_cost: 'firm_costs',
+  strategy: 'strategies',
+  robot: 'robots',
+  strategy_rule: 'strategyRules',
   meta: 'meta',
 };
 const ENTITY_BY_STORE = Object.fromEntries(
@@ -108,16 +113,26 @@ export function FinanceProvider({ children, adapter = null }) {
       const wealth = new WealthService(ds);
       const risk = new RiskService(ds, chain);
 
-      // Demo automático: só em build com VITE_DEMO_MODE=1 e banco vazio.
-      // NÃO apaga sozinho — o usuário controla pelo botão "Apagar dados demo"
-      // (Sistema → Dados), assim o demo pode conviver com os dados reais.
+      // Demo: só faz seed automático com VITE_DEMO_MODE=1 e banco TOTALMENTE vazio
+      // (nem contas, nem firms — usuário pode ter só firms cadastradas). Fora disso,
+      // limpa sozinho qualquer resquício do seed automático (demo:manual preserva o
+      // botão explícito "Criar dados demo"). NÃO apaga firms nem dados reais.
       try {
+        const {
+          seedDemoData, isDemoDisabled, isManualDemo, hasSeedDemoData, clearDemoData, listFirms,
+        } = await import('@apps/lib/db');
         if (import.meta.env?.VITE_DEMO_MODE === '1') {
-          const { seedDemoData, isDemoDisabled } = await import('@apps/lib/db');
           if (!(await isDemoDisabled(ds))) {
-            const existingAccounts = await ds.accounts.list();
-            if (existingAccounts.length === 0) await seedDemoData(ds, chain);
+            const [existingAccounts, firms, trades, positions, payouts, goals, txs] = await Promise.all([
+              ds.accounts.list(), listFirms(ds), ds.trades.list(), ds.positions.list(),
+              ds.payouts.list(), ds.goals.list(), ds.transactions.list(),
+            ]);
+            const empty = existingAccounts.length === 0 && firms.length === 0 && trades.length === 0
+              && positions.length === 0 && payouts.length === 0 && goals.length === 0 && txs.length === 0;
+            if (empty) await seedDemoData(ds, chain);
           }
+        } else if (!(await isManualDemo(ds))) {
+          if (await hasSeedDemoData(ds)) await clearDemoData(ds);
         }
       } catch (e) {
         // eslint-disable-next-line no-console
@@ -167,6 +182,8 @@ export function FinanceProvider({ children, adapter = null }) {
           }
           // Meta: só sincroniza chaves na whitelist (firms/conexões).
           if (payload.entityType === 'meta' && !isSyncedMetaKey(rec.key)) continue;
+          if (payload.entityType === 'meta' && isSeedDemoMeta(rec)) continue;
+          if (payload.entityType !== 'meta' && isSeedDemoRecord(store, rec)) continue;
           syncEngine?.enqueue(payload.entityType, rec);
         }
       });
@@ -229,7 +246,7 @@ export function FinanceProvider({ children, adapter = null }) {
         // (categorias, orçamento, regras, marcos, checklist, CDI/FX, firms...).
         try {
           const allMeta = await ds.meta.list();
-          for (const m of allMeta) if (isSyncedMetaKey(m.key)) syncEngine?.enqueue('meta', m);
+          for (const m of allMeta) if (isSyncedMetaKey(m.key) && !isSeedDemoMeta(m)) syncEngine?.enqueue('meta', m);
         } catch {
           /* noop */
         }
@@ -252,6 +269,8 @@ export function FinanceProvider({ children, adapter = null }) {
               try {
                 const rec = await ds.get(store, id);
                 if (!rec) continue;
+                // Nunca sobe registros do seed de demonstração para a nuvem.
+                if (isSeedDemoRecord(store, rec)) continue;
                 syncEngine?.enqueue(entityType, rec);
                 queued += 1;
               } catch {

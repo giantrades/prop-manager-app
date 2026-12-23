@@ -23,6 +23,7 @@ import {
 } from './types';
 import {
   AccountsRepo,
+  BacktestRunsRepo,
   CardsRepo,
   FirmCostsRepo,
   GoalsRepo,
@@ -33,7 +34,11 @@ import {
   PayoutsRepo,
   PositionsRepo,
   PropExtensionsRepo,
+  ResearchExamplesRepo,
+  RobotsRepo,
   SnapshotsNetworthRepo,
+  StrategiesRepo,
+  StrategyRulesRepo,
   TaxRecordsRepo,
   TradesRepo,
   TransactionsRepo,
@@ -74,6 +79,11 @@ const ENTITY_TYPE_BY_STORE: Partial<Record<StoreName, DatastoreChangePayload['en
   firm_costs: 'firm_cost',
   option_legs: 'option_leg',
   option_templates: 'option_template',
+  researchExamples: 'research_example',
+  strategies: 'strategy',
+  robots: 'robot',
+  strategyRules: 'strategy_rule',
+  backtestRuns: 'backtest_run',
   meta: 'meta',
 };
 
@@ -100,6 +110,11 @@ export class DataService {
   readonly optionLegs: OptionLegsRepo;
   readonly optionTemplates: OptionTemplatesRepo;
   readonly optionChain: OptionChainRepo;
+  readonly researchExamples: ResearchExamplesRepo;
+  readonly strategies: StrategiesRepo;
+  readonly robots: RobotsRepo;
+  readonly strategyRules: StrategyRulesRepo;
+  readonly backtestRuns: BacktestRunsRepo;
   readonly meta: MetaRepo;
 
   constructor(opts: DataServiceOptions) {
@@ -125,6 +140,11 @@ export class DataService {
     this.optionLegs = new OptionLegsRepo(this);
     this.optionTemplates = new OptionTemplatesRepo(this);
     this.optionChain = new OptionChainRepo(this);
+    this.researchExamples = new ResearchExamplesRepo(this);
+    this.strategies = new StrategiesRepo(this);
+    this.robots = new RobotsRepo(this);
+    this.strategyRules = new StrategyRulesRepo(this);
+    this.backtestRuns = new BacktestRunsRepo(this);
     this.meta = new MetaRepo(this);
   }
 

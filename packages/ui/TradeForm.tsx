@@ -19,10 +19,16 @@ interface StrategyOption {
   name?: string;
 }
 
+interface RobotOption {
+  id: string;
+  name?: string;
+}
+
 interface TradeFormProps {
   trade?: Trade | null;
   accounts?: Account[];
   strategies?: StrategyOption[];
+  robots?: RobotOption[];
   onSubmit: (trade: Trade) => Promise<void> | void;
   onCancel?: () => void;
 }
@@ -44,6 +50,7 @@ interface TradeFormState {
   stopPrice: number | string;
   strategyId: string;
   strategyVersion: string;
+  robotId: string;
   accountId: string;
   accounts: TradeAccountSplit[];
   source: TradeSource;
@@ -66,7 +73,7 @@ interface FillDraft {
  * @param {(trade:object)=>Promise<void>|void} props.onSubmit
  * @param {()=>void} [props.onCancel]
  */
-export default function TradeForm({ trade = null, accounts = [], strategies = [], onSubmit, onCancel }: TradeFormProps) {
+export default function TradeForm({ trade = null, accounts = [], strategies = [], robots = [], onSubmit, onCancel }: TradeFormProps) {
   const [quick, setQuick] = useState(!trade);
   const [form, setForm] = useState<TradeFormState>(() => ({
     id: trade?.id ?? `trade-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
@@ -85,6 +92,7 @@ export default function TradeForm({ trade = null, accounts = [], strategies = []
     stopPrice: trade?.stopPrice ?? '',
     strategyId: trade?.strategyId ?? '',
     strategyVersion: trade?.strategyVersion ?? '',
+    robotId: trade?.robotId ?? '',
     accountId: trade?.accountId ?? accounts[0]?.id ?? '',
     accounts: trade?.accounts ?? [],
     source: trade?.source ?? 'manual',
@@ -168,6 +176,7 @@ export default function TradeForm({ trade = null, accounts = [], strategies = []
         stopPrice: form.stopPrice ? Number(form.stopPrice) : undefined,
         strategyId,
         strategyVersion: form.strategyVersion?.trim() || undefined,
+        robotId: form.robotId || undefined,
         accountId: form.accountId || undefined,
         executions: executions.length > 0 ? executions : undefined,
         resultNet: preview.pnl != null ? Number(preview.pnl.toFixed(2)) : 0,
@@ -262,6 +271,12 @@ export default function TradeForm({ trade = null, accounts = [], strategies = []
                 </label>
                 <label className="tf-field"><span className="tf-label">Versão do playbook</span>
                   <input className="tf-input" placeholder="ex.: v2" value={form.strategyVersion} onChange={(e) => set('strategyVersion', e.target.value)} />
+                </label>
+                <label className="tf-field"><span className="tf-label">Robô (opcional)</span>
+                  <select className="tf-input" value={form.robotId} onChange={(e) => set('robotId', e.target.value)}>
+                    <option value="">—</option>
+                    {robots.map((r: RobotOption) => <option key={r.id} value={r.id}>{r.name || r.id}</option>)}
+                  </select>
                 </label>
                 {form.strategyId === '__new__' && (
                   <label className="tf-field"><span className="tf-label">Nome da nova estratégia</span>

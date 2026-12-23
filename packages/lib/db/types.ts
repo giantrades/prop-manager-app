@@ -3,7 +3,7 @@
 // Proibido snake_case aqui (só na borda Supabase, marcado // SUPABASE BOUNDARY).
 
 export const DB_NAME = 'app-db';
-export const DB_VERSION = 5;
+export const DB_VERSION = 9;
 
 /** Nomes finais das stores do IndexedDB (contrato 01-DATA_CONTRACT.md). */
 export type StoreName =
@@ -21,6 +21,11 @@ export type StoreName =
   | 'option_legs'
   | 'option_templates'
   | 'option_chain'
+  | 'researchExamples'
+  | 'strategies'
+  | 'robots'
+  | 'strategyRules'
+  | 'backtestRuns'
   | 'meta';
 
 export const STORE_NAMES: StoreName[] = [
@@ -38,6 +43,11 @@ export const STORE_NAMES: StoreName[] = [
   'option_legs',
   'option_templates',
   'option_chain',
+  'researchExamples',
+  'strategies',
+  'robots',
+  'strategyRules',
+  'backtestRuns',
   'meta',
 ];
 
@@ -256,6 +266,8 @@ export interface Trade extends SyncedRecord {
   mae?: number;
   mfe?: number;
   source: TradeSource;
+  /** Optional execution robot link (robots are managed locally; no order is sent automatically). */
+  robotId?: string;
   quantowerId?: string;
   // F5/F6 — plataforma de origem (qualquer broker). Dedup cTrader via primary-key `ct_<id>`.
   platformName?: string;
@@ -265,6 +277,280 @@ export interface Trade extends SyncedRecord {
   resultR: number | null;
   notes?: string;
   tags?: string[]; // J12 — etiquetas livres (minúsculas, sem espaços), p/ filtro e review
+}
+
+/**
+ * Manual research example. Local-only by design: market context snapshots must not
+ * enter the normal Supabase sync path until a dedicated research-data contract exists.
+ */
+export type ResearchOutcome =
+  | 'unreviewed'
+  | 'winner'
+  | 'loser'
+  | 'breakeven'
+  | 'opportunity'
+  | 'rejected';
+
+export type ResearchDirection = 'long' | 'short' | 'unknown';
+
+export type ResearchEntryOrderType = 'market' | 'limit' | 'stop' | 'stop_limit';
+
+export interface ResearchBar {
+  time: number; // Unix seconds, UTC
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volume: number;
+  ticks: number;
+}
+
+export interface ResearchPlannedTarget {
+  price: number;
+  quantity: number;
+}
+
+/** Annotated order intent for research; it is never submitted to a broker. */
+export interface ResearchOrderPlan {
+  status: 'proposed';
+  side: Exclude<ResearchDirection, 'unknown'>;
+  entryOrderType: ResearchEntryOrderType;
+  timeInForce: 'day' | 'gtc';
+  quantityUnit: 'contracts' | 'shares' | 'lots' | 'units';
+  entryPrice: number;
+  quantity: number;
+  stopLossPrice: number;
+  stopLossQuantity: number;
+  targets: ResearchPlannedTarget[];
+}
+
+export interface ResearchDrawingPoint {
+  time: number;
+  price: number;
+}
+
+export interface ResearchFibDrawing {
+  id: string;
+  type: 'fib';
+  label?: string;
+  from: ResearchDrawingPoint;
+  to: ResearchDrawingPoint;
+  levels: number[];
+}
+
+export interface ResearchLevelDrawing {
+  id: string;
+  type: 'level';
+  label: string;
+  price: number;
+}
+
+export interface ResearchMarkerDrawing {
+  id: string;
+  type: 'marker';
+  time: number;
+  text: string;
+}
+
+export type ResearchDrawing = ResearchFibDrawing | ResearchLevelDrawing | ResearchMarkerDrawing;
+
+export interface ResearchExample extends SyncedRecord {
+  symbol: string;
+  timeframe: string;
+  outcome: ResearchOutcome;
+  direction: ResearchDirection;
+  decisionTime: string;
+  selectedFrom: string;
+  selectedTo: string;
+  contextFrom: string;
+  contextTo: string;
+  /** Fully closed bars strictly before decisionTime; safe input for pre-trade analysis. */
+  preDecisionContext: ResearchBar[];
+  /** Selected evaluation period; contains post-decision data and must not be used as entry features. */
+  selectedBars: ResearchBar[];
+  /** Bars after selectedTo, kept separate to make lookahead visible to future analysis. */
+  postDecisionContext: ResearchBar[];
+  /** JPEG data URL captured from the chart with the proposed order levels visible. */
+  chartImageDataUrl?: string;
+  /** Manual chart annotations: Fibonacci retracements, horizontal levels and study markers. */
+  drawings?: ResearchDrawing[];
+  orderPlan?: ResearchOrderPlan;
+  volumeType?: string;
+  symbolType?: string;
+  loadedBarCount: number;
+  notes?: string;
+  /** Optional human-curated summary of an external AI review, fed back into future exports. */
+  aiReview?: string;
+  aiReviewUpdatedAt?: string;
+  /** Optional link to the TradingStrategy being studied. */
+  strategyId?: string;
+  tags?: string[];
+  dataSource: 'quantower';
+  createdAt: string;
+}
+
+export type StrategyStatus = 'research' | 'backtest' | 'paper' | 'live' | 'paused' | 'retired';
+
+/** Numbers reported by an external AI review; kept separate from computed metrics. */
+export interface StrategyAiMetrics {
+  sampleSize?: number;
+  winRatePct?: number;
+  avgR?: number;
+  profitFactor?: number;
+  expectancy?: number;
+  notes?: string;
+  informedAt?: string;
+}
+
+export interface TradingStrategy extends SyncedRecord {
+  name: string;
+  description?: string;
+  thesis?: string;
+  rules?: string;
+  timeframe?: string;
+  symbols?: string[];
+  status: StrategyStatus;
+  tags?: string[];
+  aiReview?: string;
+  aiReviewUpdatedAt?: string;
+  aiReportedMetrics?: StrategyAiMetrics;
+  createdAt: string;
+}
+
+export type StrategyRuleStatus = 'draft' | 'testing' | 'validated' | 'rejected' | 'archived';
+
+export interface StrategyRuleDataset {
+  symbol?: string;
+  timeframe?: string;
+  marketType?: 'futures' | 'cfd' | 'forex' | 'crypto' | 'stock' | 'other';
+  session?: string;
+  timezone?: string;
+}
+
+export interface StrategyRuleSpec {
+  dataset: StrategyRuleDataset;
+  entry: {
+    direction: 'long' | 'short' | 'both';
+    conditions: string[];
+    confirmation?: string[];
+    timeframe?: string;
+  };
+  parameters: Record<string, number | string | boolean>;
+  stop: {
+    type: 'fixed' | 'structure' | 'atr' | 'percent' | 'fib' | 'other';
+    value?: number;
+    reference?: string;
+    description?: string;
+  };
+  targets: Array<{
+    type: 'rMultiple' | 'fibExtension' | 'fixed' | 'structure' | 'other';
+    value?: number;
+    reference?: string;
+    quantityPct?: number;
+    description?: string;
+  }>;
+  risk: {
+    riskPerTradePct?: number;
+    maxDailyLossPct?: number;
+    maxOpenPositions?: number;
+  };
+  costs: {
+    spreadTicks?: number;
+    slippageTicks?: number;
+    commission?: number;
+  };
+  invalidation?: string[];
+  notes?: string;
+}
+
+/** Immutable draft/approval record for one strategy rule version (local-only). */
+export interface StrategyRuleVersion extends SyncedRecord {
+  strategyId: string;
+  ruleVersion: string;
+  label?: string;
+  status: StrategyRuleStatus;
+  source: 'manual' | 'ai_import';
+  aiNotes?: string;
+  spec: StrategyRuleSpec;
+  createdAt: string;
+  approvedAt?: string;
+}
+
+export interface BacktestReportTrade {
+  signalAt?: string;
+  entryAt?: string;
+  exitAt?: string;
+  direction: string;
+  entryPrice: number;
+  stopPrice: number;
+  targets?: Array<{ price: number; fraction?: number; type?: string; filled?: boolean }>;
+  exitPrice?: number;
+  resultNet?: number;
+  resultR?: number | null;
+  exitReason?: string;
+  barsHeld?: number;
+  fills?: Array<Record<string, unknown>>;
+}
+
+export interface BacktestReport {
+  schemaVersion: string;
+  engineVersion?: string;
+  generatedAt?: string;
+  rule?: {
+    ruleVersion?: string;
+    label?: string;
+    spec?: {
+      dataset?: Record<string, unknown>;
+      entry?: { direction?: string; conditions?: string[]; confirmation?: string[] };
+      stop?: Record<string, unknown>;
+      targets?: Array<Record<string, unknown>>;
+      costs?: Record<string, unknown>;
+    };
+  };
+  dataset?: { bars?: number; from?: string; to?: string };
+  options?: Record<string, unknown>;
+  metrics?: Record<string, unknown>;
+  trades?: BacktestReportTrade[];
+  diagnostics?: Record<string, unknown>;
+}
+
+export type BacktestReviewDecision = 'accepted' | 'rejected' | 'needs_adjustment' | 'unreviewed';
+
+export interface BacktestTradeReview {
+  decision: BacktestReviewDecision;
+  notes?: string;
+  reviewedAt?: string;
+}
+
+/** Locally stored imported backtest report + human validation of simulated trades. */
+export interface BacktestRunReview extends SyncedRecord {
+  strategyId?: string;
+  ruleVersion: string;
+  schemaVersion: string;
+  engineVersion?: string;
+  symbol?: string;
+  timeframe?: string;
+  sourceFile?: string;
+  report: BacktestReport;
+  reviews: Record<string, BacktestTradeReview>;
+  importedAt: string;
+}
+
+export type RobotStatus = 'draft' | 'paper' | 'live' | 'paused' | 'stopped';
+
+export interface TradingRobot extends SyncedRecord {
+  name: string;
+  strategyId?: string;
+  accountId?: string;
+  /** Reference allocation for return calculations; never written to account balance. */
+  capital: number;
+  status: RobotStatus;
+  symbol?: string;
+  timeframe?: string;
+  maxRiskPerTradePct?: number;
+  maxDailyLossPct?: number;
+  notes?: string;
+  createdAt: string;
 }
 
 export type PayoutStatus = 'Pending' | 'Approved' | 'Paid';
@@ -472,6 +758,11 @@ export interface DatastoreChangePayload {
     | 'firm_cost'
     | 'option_leg'
     | 'option_template'
+    | 'research_example'
+    | 'strategy'
+    | 'robot'
+    | 'strategy_rule'
+    | 'backtest_run'
     | 'meta';
   entityIds?: string[];
 }

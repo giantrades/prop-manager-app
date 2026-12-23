@@ -6,10 +6,64 @@
 // a entidade-âncora (evita falso positivo de transações criadas pelo próprio seed via
 // DataChainEngine).
 import type { DataService } from './DataService';
-import { deleteFirm } from './firms';
 
 const DEMO_IDS_KEY = 'demo:ids';
 const DEMO_DISABLED_KEY = 'demo:disabled';
+const DEMO_MANUAL_KEY = 'demo:manual';
+
+/** Ids fixos criados por `seedDemoData` — removidos mesmo se `demo:ids` se perdeu. */
+const DEMO_ACCOUNT_IDS = new Set(['acct-e8', 'acct-ftmo', 'acct-wise', 'acct-c6', 'acct-xp', 'acct-binance']);
+const DEMO_GOAL_IDS = new Set(['goal-emergency', 'goal-nw', 'goal-payout']);
+const DEMO_POSITION_IDS = new Set(['pos-ivvb', 'pos-btc', 'pos-cdb', 'pos-apto']);
+
+function normStore(store: string): string {
+  return String(store).replace(/_/g, '').toLowerCase();
+}
+
+/**
+ * Registro criado pelo seed de demonstração? Reconhece pelos ids fixos/prefixos
+ * (o DataService re-stampa `deviceId` em todo put, então não dá pra usar deviceId).
+ */
+export function isSeedDemoRecord(store: string, rec: unknown): boolean {
+  if (!rec || typeof rec !== 'object') return false;
+  const r = rec as Record<string, unknown>;
+  const id = typeof r.id === 'string' ? r.id : '';
+  switch (normStore(store)) {
+    case 'accounts':
+      return DEMO_ACCOUNT_IDS.has(id);
+    case 'propextensions': {
+      const acct = typeof r.accountId === 'string' ? r.accountId : '';
+      return DEMO_ACCOUNT_IDS.has(acct);
+    }
+    case 'trades':
+      return /^trade-demo-\d+$/.test(id);
+    case 'payouts':
+      return id === 'payout-demo';
+    case 'goals':
+      return DEMO_GOAL_IDS.has(id);
+    case 'positions':
+      return DEMO_POSITION_IDS.has(id);
+    case 'optionlegs':
+      return id.startsWith('leg-demo-');
+    case 'optiontemplates':
+      return id === 'tpl-demo-wheel';
+    case 'optionchain':
+      return r.source === 'computed' && id.startsWith('PETR4:');
+    case 'transactions':
+      return id.startsWith('payout-demo:') || id.startsWith('optprem:grp-demo-');
+    default:
+      return false;
+  }
+}
+
+/** Meta gravado pelo seed de demonstração (settings do módulo Opções). */
+export function isSeedDemoMeta(rec: unknown): boolean {
+  if (!rec || typeof rec !== 'object') return false;
+  const r = rec as { key?: unknown; value?: unknown };
+  if (r.key !== 'options.settings') return false;
+  const v = r.value as { spots?: Record<string, unknown>; ratePct?: unknown; defaultMultiplier?: unknown } | null;
+  return !!v && typeof v === 'object' && v.spots?.PETR4 === 38 && v.ratePct === 11 && v.defaultMultiplier === 100;
+}
 
 export interface DemoIds {
   accounts: string[];
@@ -73,6 +127,37 @@ export async function disableDemo(ds: DataService): Promise<void> {
   await ds.meta.setKey(DEMO_DISABLED_KEY, true);
 }
 
+/** O seed de demo foi criado manualmente pelo botão (não apagar automático)? */
+export async function isManualDemo(ds: DataService): Promise<boolean> {
+  const rec = await ds.meta.getKey(DEMO_MANUAL_KEY);
+  return rec?.value === true;
+}
+
+/** Marca que o seed de demo foi uma ação explícita do usuário. */
+export async function setManualDemo(ds: DataService, value: boolean): Promise<void> {
+  await ds.meta.setKey(DEMO_MANUAL_KEY, value);
+}
+
+/** Existe algum registro do seed de demonstração no banco local? */
+export async function hasSeedDemoData(ds: DataService): Promise<boolean> {
+  for (const [, store] of STORES) {
+    try {
+      const repo = ds[store] as unknown as { list: () => Promise<unknown[]> };
+      const list = await repo.list();
+      if (list.some((rec) => isSeedDemoRecord(store, rec))) return true;
+    } catch {
+      /* store indisponível — segue */
+    }
+  }
+  try {
+    const settings = await ds.meta.getKey('options.settings');
+    if (settings && isSeedDemoMeta(settings)) return true;
+  } catch {
+    /* noop */
+  }
+  return false;
+}
+
 /**
  * O usuário já tem dados próprios? Considera apenas contas: a primeira conta que não é
  * do seed significa que ele começou a usar o app de verdade.
@@ -90,29 +175,50 @@ export async function hasUserData(ds: DataService): Promise<boolean> {
  */
 export async function clearDemoData(ds: DataService): Promise<void> {
   const ids = await getDemoIds(ds);
-  if (ids) {
-    for (const [idKey, store] of STORES) {
-      const list = ids[idKey] ?? [];
-      if (!Array.isArray(list) || list.length === 0) continue;
-      // `ds[store]` é o repositório correspondente (todos expõem remove(id)).
-      const repo = ds[store] as unknown as { remove: (id: string, opts?: { source?: string }) => Promise<void> };
-      for (const id of list) {
-        try {
-          await repo.remove(id, { source: 'restore' });
-        } catch {
-          /* registro já ausente — segue */
+  const toRemove = new Map<StoreKey, Set<string>>();
+  const add = (store: StoreKey, id: string) => {
+    if (!toRemove.has(store)) toRemove.set(store, new Set());
+    toRemove.get(store)!.add(id);
+  };
+  for (const [idKey, store] of STORES) {
+    for (const id of ids?.[idKey] ?? []) if (id) add(store, String(id));
+    try {
+      const repo = ds[store] as unknown as { list: () => Promise<Array<Record<string, unknown>>> };
+      const list = await repo.list();
+      for (const rec of list) {
+        // `prop_extensions` usa accountId como chave; os demais usam id.
+        const recId = store === 'propExtensions' ? rec.accountId : rec.id;
+        if ((recId != null && (ids?.[idKey] ?? []).includes(String(recId))) || isSeedDemoRecord(store, rec)) {
+          if (recId != null) add(store, String(recId));
         }
       }
+    } catch {
+      /* store indisponível — segue */
     }
-    for (const firmId of ids.firms ?? []) {
+  }
+  for (const [store, idSet] of toRemove) {
+    // `ds[store]` é o repositório correspondente (todos expõem remove(id)).
+    const repo = ds[store] as unknown as { remove: (id: string, opts?: { source?: string }) => Promise<void> };
+    for (const id of idSet) {
       try {
-        await deleteFirm(ds, firmId);
+        // Source padrão ('local'): o listener de sync propaga o DELETE para a nuvem.
+        // Antes usava 'restore', que o sync ignora — os dados demo voltavam no pull.
+        await repo.remove(id);
       } catch {
-        /* noop */
+        /* registro já ausente — segue */
       }
     }
   }
+  // Settings demo do módulo Opções (spot PETR4 = 38 etc.).
+  try {
+    const settings = await ds.meta.getKey('options.settings');
+    if (settings && isSeedDemoMeta(settings)) await ds.meta.remove(settings.id);
+  } catch {
+    /* noop */
+  }
+  // Firms NÃO são apagadas: o usuário pode ter cadastrado as dele (só editar/remover na UI).
   await disableDemo(ds);
+  await ds.meta.setKey(DEMO_MANUAL_KEY, null);
   // Limpa o marcador para não repetir o trabalho.
   await ds.meta.setKey(DEMO_IDS_KEY, null);
 }

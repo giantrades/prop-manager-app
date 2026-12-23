@@ -15,6 +15,7 @@ import { usePlatform } from '@apps/state';
 import { useCommandSnapshot } from '@apps/state';
 import { useDrive } from '@apps/state/DriveContext';
 import { ALL_ACTION_KINDS, ACTION_KIND_LABEL, getActionRules } from '@apps/lib/db';
+import StrategyRobotSummary from '../../StrategyRobotSummary';
 
 function ActionRulesCard() {
   const finance = useFinance();
@@ -323,6 +324,7 @@ export default function SettingsPage() {
 
       {/* Conexões da ponte (Quantower/cTrader) */}
       <ConnectionsCard />
+      <StrategyRobotSummary title="Estratégias, robôs e pesquisa" />
 
       {/* Sincronização com a nuvem — SEMPRE visível (antes ficava escondida num "Avançado") */}
       <div className="st-card">

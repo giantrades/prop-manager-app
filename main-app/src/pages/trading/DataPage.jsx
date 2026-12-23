@@ -4,7 +4,7 @@
 import React, { useState } from 'react';
 import ModuleTabs from '../../ModuleTabs';
 import { useFinance } from '@apps/state';
-import { seedDemoData, clearDemoData, getDemoIds } from '@apps/lib/db';
+import { seedDemoData, clearDemoData, getDemoIds, setManualDemo } from '@apps/lib/db';
 
 export default function DataPage() {
   const finance = useFinance();
@@ -17,6 +17,8 @@ export default function DataPage() {
     setBusy(true);
     setError(null);
     try {
+      // Ação explícita: não apagar no próximo boot (só o seed automático é limpo sozinho).
+      await setManualDemo(finance.ds, true);
       const count = await seedDemoData(finance.ds, finance.chain);
       setResult({ type: 'demo', count });
     } catch (err) {

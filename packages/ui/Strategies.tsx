@@ -31,10 +31,11 @@ function fmtPF(pf: ProfitFactor) {
  */
 interface StrategiesProps {
   metrics?: StrategyMetrics[];
+  names?: Record<string, string>;
   onUnlink?: (strategyId: string) => void;
   loading?: boolean;
 }
-export default function Strategies({ metrics = [], onUnlink, loading = false }: StrategiesProps) {
+export default function Strategies({ metrics = [], names = {}, onUnlink, loading = false }: StrategiesProps) {
   if (loading) {
     return (
       <div className="st-root st-loading" role="status" aria-live="polite">
@@ -57,7 +58,7 @@ export default function Strategies({ metrics = [], onUnlink, loading = false }: 
           <div key={m.strategyId} className={`st-card${m.sampleSufficient ? '' : ' st-nosample'}`}>
             <div className="st-head">
               <div>
-                <div className="st-name">{m.strategyId}</div>
+                <div className="st-name">{names[m.strategyId] || m.strategyId}</div>
                 <div className="st-sub">
                   {m.n} trades
                   {!m.sampleSufficient && <span className="st-badge">sem amostra (n&lt;20)</span>}

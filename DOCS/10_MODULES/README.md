@@ -33,6 +33,10 @@ DOCS/10_MODULES/
     02-fundamentals-feed.md        <- Contrato do feed externo de fundamentos/earnings (o que configurar)
     03-feeds.md                    <- Mapa de feeds: status, custo, premium e o que falta decidir
     04-news.md                     <- News: curadoria por importância, fontes RSS e Financial Juice
+  strategy-research/
+    00-spec.md                     <- Research Lab: edge, dados, backtest, automação e handoff para próxima LLM
+    01-python-engine.md            <- arquitetura do motor determinístico, backtest, robôs Python e workspace de agentes
+    02-handoff-completo.md         <- handoff completo (mudanças, contratos, faltas, roadmap F0–F10 e comandos p/ IA)
 ```
 
 > O mapa de código (rota → container → UI → motor) vive em `DOCS/11_PAGE_MAP.md`.

@@ -10,6 +10,7 @@ import { useCommandSnapshot, useFinance, usePeriod } from '@apps/state';
 import { fetchEconomicEvents, usMarketHolidays, nowIso } from '@apps/lib/db';
 import PeriodPicker from '@apps/ui/PeriodPicker';
 import DataFreshness from '../../DataFreshness';
+import StrategyRobotSummary from '../../StrategyRobotSummary';
 
 const WIDGETS = [
   { id: 'risk', label: 'Trading' },
@@ -112,6 +113,7 @@ export default function HomePage() {
           <button className="cmd-refresh" onClick={() => setCustomizing(false)}>Pronto</button>
         </div>
       )}
+      <StrategyRobotSummary title="Estratégias & Robôs" />
       <HomeCommandCenter
         snapshot={snapshot}
         actions={actions}

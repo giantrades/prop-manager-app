@@ -45,6 +45,10 @@ packages/lib/db/*.ts ................. MOTORES (DataService, DataChainEngine, se
 | `/trades` | Trading | `trading/TradesPage.jsx` | `Trades.tsx`, `TradeForm.tsx` | `ds.trades`, `chain.syncTrade/deleteTrade`, `csvImport.ts` |
 | `/options` | Trading | `trading/OptionsPage.jsx` | `options/OptionAnalyzer.tsx`, `OptionDesk.tsx`, `OptionChainEditor.tsx`, `OptionSmile.tsx`, `OptionPositions.tsx`, `OptionLegForm.tsx`, `OptionBoundary.tsx` | `options.ts` (templates/agregação/rolagem/fechamento), `optionsImport.ts` (CSV), `financialFormulas.ts § Opções` (BSM/gregas/payoff/T+0/What-If/risco), `ds.optionChain/optionLegs/meta` |
 | `/playbook` | Trading | `trading/PlaybookPage.jsx` | `PreTradeChecklist`, `Strategies`, `EmotionalDiary` | `strategies.ts`, `checklist.ts` |
+| `/strategy-research` | Trading | `trading/StrategyResearchPage.jsx` | `lightweight-charts` candles + volume, seleção, desenhos, estratégia e catálogo | `QuantowerAdapter`, `DataService.researchExamples/strategies`, `researchExamples.ts` |
+| `/strategies` | Trading | `trading/StrategiesPage.jsx` | Cards de estratégias, métricas, dados IA e dossiê | `DataService.strategies/robots/researchExamples/trades`, `strategyManagement.ts`, `strategies.ts` |
+| `/backtest-review` | Trading | `trading/BacktestReviewPage.jsx` | Importa relatório de backtest, gráfico com níveis/RR/motivo e validação humana por operação | `DataService.backtestRuns`, `backtestReviews.ts`, `QuantowerAdapter`, `lightweight-charts` |
+| `/automation` (alias `/robots`) | Trading | `trading/RobotsPage.jsx` | Automation/robôs Python: capital, estratégia/conta, status e desempenho derivado | `DataService.robots/strategies/accounts/trades`, `strategyManagement.ts` |
 | `/risk` | Trading | `command/EngineViews.jsx` → `RiskPage()` | `RiskCenter.tsx` | `risk.snapshot()` |
 | `/live-positions` | Trading | `trading/LivePositionsPage.jsx` | (tabela inline) | `usePlatform().livePositions`, `QuantowerAdapter.modifyPosition/closePosition` |
 | `/contas` | Contas | `command/AccountsDashboardPage.jsx` | `RiskCenter` pills (inline) | `risk.snapshot()`, `firmPnlByFirm`, `listFirms` |

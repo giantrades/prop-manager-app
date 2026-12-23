@@ -5,6 +5,7 @@
 import type { DataService } from './DataService';
 import type {
   Account,
+  BacktestRunReview,
   Card,
   FirmCost,
   Goal,
@@ -14,12 +15,16 @@ import type {
   Payout,
   Position,
   PropExtension,
+  ResearchExample,
   SnapshotNetworth,
   StoreName,
   StoredOptionTemplate,
+  StrategyRuleVersion,
   SyncedRecord,
   TaxRecord,
   Trade,
+  TradingRobot,
+  TradingStrategy,
   Transaction,
 } from './types';
 
@@ -126,6 +131,62 @@ export class TradesRepo extends BaseRepository<Trade> {
   }
   byQuantowerId(quantowerId: string): Promise<Trade[]> {
     return this.queryByIndex('quantowerId', quantowerId);
+  }
+}
+
+/** Research records are local-only; raw market series stay outside the synced trade schema. */
+export class ResearchExamplesRepo extends BaseRepository<ResearchExample> {
+  constructor(ds: DataService) {
+    super(ds, 'researchExamples');
+  }
+
+  bySymbol(symbol: string): Promise<ResearchExample[]> {
+    return this.queryByIndex('symbol', symbol);
+  }
+}
+
+export class StrategiesRepo extends BaseRepository<TradingStrategy> {
+  constructor(ds: DataService) {
+    super(ds, 'strategies');
+  }
+  byStatus(status: TradingStrategy['status']): Promise<TradingStrategy[]> {
+    return this.queryByIndex('status', status);
+  }
+}
+
+export class StrategyRulesRepo extends BaseRepository<StrategyRuleVersion> {
+  constructor(ds: DataService) {
+    super(ds, 'strategyRules');
+  }
+  byStrategy(strategyId: string): Promise<StrategyRuleVersion[]> {
+    return this.queryByIndex('strategyId', strategyId);
+  }
+  byStatus(status: StrategyRuleVersion['status']): Promise<StrategyRuleVersion[]> {
+    return this.queryByIndex('status', status);
+  }
+}
+
+export class BacktestRunsRepo extends BaseRepository<BacktestRunReview> {
+  constructor(ds: DataService) {
+    super(ds, 'backtestRuns');
+  }
+  byStrategy(strategyId: string): Promise<BacktestRunReview[]> {
+    return this.queryByIndex('strategyId', strategyId);
+  }
+}
+
+export class RobotsRepo extends BaseRepository<TradingRobot> {
+  constructor(ds: DataService) {
+    super(ds, 'robots');
+  }
+  byStrategy(strategyId: string): Promise<TradingRobot[]> {
+    return this.queryByIndex('strategyId', strategyId);
+  }
+  byAccount(accountId: string): Promise<TradingRobot[]> {
+    return this.queryByIndex('accountId', accountId);
+  }
+  byStatus(status: TradingRobot['status']): Promise<TradingRobot[]> {
+    return this.queryByIndex('status', status);
   }
 }
 

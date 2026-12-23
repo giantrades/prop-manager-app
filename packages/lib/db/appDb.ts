@@ -52,6 +52,31 @@ interface AppDbSchema extends DBSchema {
     value: Record<string, unknown> & { id: string };
     indexes: { underlying_expiry: string[] };
   };
+  researchExamples: {
+    key: string;
+    value: Record<string, unknown> & { id: string; symbol: string; selectedFrom: string };
+    indexes: { symbol: string; symbolSelectedAt: string[]; strategyId: string };
+  };
+  strategies: {
+    key: string;
+    value: Record<string, unknown> & { id: string };
+    indexes: { status: string; name: string };
+  };
+  robots: {
+    key: string;
+    value: Record<string, unknown> & { id: string };
+    indexes: { strategyId: string; accountId: string; status: string };
+  };
+  strategyRules: {
+    key: string;
+    value: Record<string, unknown> & { id: string; strategyId: string };
+    indexes: { strategyId: string; status: string; strategy_version: string[] };
+  };
+  backtestRuns: {
+    key: string;
+    value: Record<string, unknown> & { id: string };
+    indexes: { strategyId: string; createdAt: string };
+  };
   meta: { key: string; value: Record<string, unknown> & { id: string } };
 }
 
@@ -112,6 +137,34 @@ const STORE_DEFS: Record<StoreName, StoreDef> = {
     keyPath: 'id',
     indexes: { underlying_expiry: ['underlying', 'expiry'] },
   },
+  researchExamples: {
+    keyPath: 'id',
+    indexes: {
+      symbol: 'symbol',
+      symbolSelectedAt: ['symbol', 'selectedFrom'],
+      strategyId: 'strategyId',
+    },
+  },
+  strategies: {
+    keyPath: 'id',
+    indexes: { status: 'status', name: 'name' },
+  },
+  robots: {
+    keyPath: 'id',
+    indexes: { strategyId: 'strategyId', accountId: 'accountId', status: 'status' },
+  },
+  strategyRules: {
+    keyPath: 'id',
+    indexes: {
+      strategyId: 'strategyId',
+      status: 'status',
+      strategy_version: ['strategyId', 'ruleVersion'],
+    },
+  },
+  backtestRuns: {
+    keyPath: 'id',
+    indexes: { strategyId: 'strategyId', createdAt: 'createdAt' },
+  },
   meta: { keyPath: 'id' },
 };
 
@@ -122,7 +175,7 @@ const STORE_DEFS: Record<StoreName, StoreDef> = {
 export async function openAppDb(): Promise<IDBPDatabase<AppDbSchema>> {
   const db = await openDB<AppDbSchema>(DB_NAME, DB_VERSION, {
     upgrade(database, oldVersion, _newVersion, tx) {
-      // v1 -> v3. Nunca alterar v3 in-place depois que Stage 2+ escreve código.
+      // Upgrade incremental das stores locais do app-db.
       // Usa tipos DOM (IDBDatabase) aqui: mesma chamada em runtime, sem a
       // fricção dos genéricos do `idb` (que poluem o type-check sem mudar nada).
       upgradeStores(database as unknown as IDBDatabase);

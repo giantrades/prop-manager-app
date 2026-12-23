@@ -18,14 +18,32 @@ IndexedDB('quantower-ledger', v1)     <- dedup de trade por plataforma, COM back
 
 ## Stores IndexedDB v3 (nomes finais)
 
-`app-db` (DB_VERSION 5): `accounts, prop_extensions, transactions, positions, trades, payouts, goals,
-tax_records, snapshots_networth, firm_costs, cards, option_legs, option_templates, option_chain, meta`
+`app-db` (DB_VERSION 9): `accounts, prop_extensions, transactions, positions, trades, payouts, goals,
+tax_records, snapshots_networth, firm_costs, cards, option_legs, option_templates, option_chain, researchExamples, strategies, robots, strategyRules, backtestRuns, meta`
 
 > v5 adicionou as 3 stores de opções (F0 do `DOCS/10_MODULES/options/00-spec.md`):
 > `option_legs` (pernas; índices `underlying_expiry`, `account_entry`, `groupId`, `quantowerId`),
 > `option_templates` (custom; built-ins no código) e `option_chain` (CACHE volátil da cadeia).
 > `option_chain` não tem `entityType` mapeado (não sincroniza). `option_legs`/`option_templates`
 > sincronizarão quando houver tabela Supabase (fase F4).
+>
+> v6 adiciona `researchExamples` para o Research Lab. É local-only neste MVP e guarda snapshots
+> OHLCV limitados de contexto, nunca ticks brutos. Não tem tabela Supabase nem entra no fluxo
+> de sync; volume de mercado e datasets completos devem ficar fora do app-db.
+>
+> v7 adiciona `strategies` e `robots` (cards, métricas, capital alocado, `Trade.strategyId/robotId`,
+> `ResearchExample.strategyId`). v8 adiciona `strategyRules` (RuleVersion local-only) com campo
+> `ruleVersion` para a versão da regra (`v1`, `v2`...) separado de `version` (versão do registro).
+> `strategies`, `robots` e `strategyRules` agora têm tabelas Supabase e sync (`023_strategies_automation.sql`,
+> `supabaseSync.ts`): são local-first com backup/pull/push por RLS de dono. `researchExamples`
+> continua local-only neste MVP (barras + JPEG grandes); seus metadados/artefatos deverão ir
+> para Storage/tabela dedicada em etapa futura. Nenhuma operação de robô escreve saldo de conta.
+>
+> v9 adiciona `backtestRuns` local-only: relatórios `giantrades.backtest-report.v1` importados
+> do motor Python + revisão humana por trade (`accepted/rejected/needs_adjustment` + notas).
+> Entra no backup local; relatórios/eventos pesados continuam fora do sync Supabase até um
+> desenho de Storage/retenção. Exclusões de estratégia/robô continuam sem órfãos via
+> `deleteTradingStrategyClean`/`deleteRobotClean`.
 
 Legado (read-only até confirmar migração, depreciar depois):
 `propmanager-data-v1` (localStorage), `journal-db v2`, `quantower-ledger v1`.

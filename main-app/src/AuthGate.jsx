@@ -5,8 +5,11 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import LoginScreen from '@apps/ui/LoginScreen';
 import { supabase } from '@apps/supabase/client';
+import { getMagicLinkRedirectTo } from '@apps/utils/authRedirect.js';
+import { isLocalOwnerMode } from '@apps/utils/localOwnerMode.js';
 
 export default function AuthGate({ children }) {
+  const localOwnerMode = isLocalOwnerMode(import.meta.env, window.location.hostname);
   const [user, setUser] = useState(undefined); // undefined = ainda checando
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -51,7 +54,12 @@ export default function AuthGate({ children }) {
     setLoading(true);
     setError(null);
     try {
-      const { error } = await supabase.auth.signInWithOtp({ email });
+      const { error } = await supabase.auth.signInWithOtp({
+        email,
+        options: {
+          emailRedirectTo: getMagicLinkRedirectTo(),
+        },
+      });
       if (error) setError(error.message);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Falha ao enviar link.');
@@ -66,6 +74,9 @@ export default function AuthGate({ children }) {
     setLoading(false);
   }, []);
 
+  // Atalho restrito a desenvolvimento local (DEV + localhost + opt-in em .env.local).
+  // Em build de produção `import.meta.env.DEV` é false; o AuthGate continua obrigatório.
+  if (localOwnerMode) return children;
   if (user === undefined) {
     return <div className="auth-loading" role="status">Carregando…</div>;
   }

@@ -73,15 +73,18 @@ function normalizeHistoryBars(rawBars, period) {
     .map((b) => {
       const iso = normIso(b.time);
       if (!iso) return null;
+      const rawVolume = Number(b.volume) || 0;
+      const ticks = Number(b.ticks) || 0;
       return {
         time: Math.floor(new Date(iso).getTime() / 1000),
         open: Number(b.open),
         high: Number(b.high),
         low: Number(b.low),
         close: Number(b.close),
-        volume: Number(b.volume) || 0,
-        // Nº de ticks do candle (2.1.5+): volume == ticks ⇒ feed de tick volume.
-        ticks: Number(b.ticks) || 0,
+        // Feed sem volume real (CFD/Spot): usa contagem de ticks como atividade,
+        // mantendo `volumeType=Ticks` no payload para a UI não fingir volume real.
+        volume: rawVolume > 0 ? rawVolume : ticks,
+        ticks,
       };
     })
     .filter((b) => b && Number.isFinite(b.time) && Number.isFinite(b.close) && b.close > 0)

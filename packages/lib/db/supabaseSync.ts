@@ -11,6 +11,7 @@ import { SyncEngine, pullAllPages, FINANCIAL_FIELDS_BY_ENTITY } from './syncEngi
 import { keyPathFor } from './adapter';
 import { EVENTS } from './events';
 import { nowIso } from './dateUtils';
+import { isSeedDemoRecord, isSeedDemoMeta } from './demoMode';
 
 /** Store -> tabela Supabase. `meta` sincroniza tudo, menos as chaves de device em
  *  `isSyncedMetaKey` (cursores, caches, credenciais da ponte). */
@@ -26,6 +27,9 @@ const TABLE_BY_ENTITY: Partial<Record<StoreName, string>> = {
   snapshots_networth: 'snapshots_networth',
   firm_costs: 'firm_costs',
   cards: 'cards',
+  strategies: 'strategies',
+  robots: 'robots',
+  strategyRules: 'strategy_rules',
   meta: 'app_meta',
 };
 
@@ -57,6 +61,7 @@ const LOCAL_META_EXACT = new Set<string>([
   'pricecache-v1',
   'demo:disabled',
   'demo:ids',
+  'demo:manual',
   'bridge:url',
   'bridge:token',
 ]);
@@ -80,6 +85,9 @@ const ENTITY_BY_STORE: Record<string, string> = {
   tax_record: 'tax_records',
   snapshot_networth: 'snapshots_networth',
   firm_cost: 'firm_costs',
+  strategy: 'strategies',
+  robot: 'robots',
+  strategy_rule: 'strategyRules',
   meta: 'meta',
 };
 
@@ -96,6 +104,9 @@ const STORE_ENTITY: Partial<Record<StoreName, string>> = {
   tax_records: 'tax_record',
   snapshots_networth: 'snapshot_networth',
   firm_costs: 'firm_cost',
+  strategies: 'strategy',
+  robots: 'robot',
+  strategyRules: 'strategy_rule',
 };
 
 // ---------------------------------------------------------------------------
@@ -277,8 +288,11 @@ export function createSupabaseSync(
       const store = ENTITY_BY_STORE[entityType];
       const table = store ? TABLE_BY_ENTITY[store as StoreName] : undefined;
       if (!table) continue;
-      // Meta: sobe tudo menos estado do device (denylist).
+      // Dados de demonstração NUNCA sobem para a nuvem.
+      if (store !== 'meta' && store && isSeedDemoRecord(store, record)) continue;
+      // Meta: sobe tudo menos estado do device (denylist) e settings demo.
       if (store === 'meta' && !isSyncedMetaKey((record as unknown as { key?: string }).key)) continue;
+      if (store === 'meta' && isSeedDemoMeta(record)) continue;
       if (!byTable.has(table)) byTable.set(table, []);
       byTable.get(table)!.push(compactRow({ ...camelToSnake(record as Record<string, unknown>), user_id: userId }));
     }
@@ -376,6 +390,28 @@ export function createSupabaseSync(
       remoteIdsByStore.set(storeName, new Set(rows.map((row) => String((row as Record<string, unknown>).id ?? ''))));
       for (const row of rows) {
         const rec = snakeToCamel(row as Record<string, unknown>) as unknown as SyncedRecord;
+        // Demo que já foi parar na nuvem: apaga no remoto e NUNCA aplica localmente.
+        if (storeName !== 'meta' && isSeedDemoRecord(storeName, rec)) {
+          try {
+            const demoKey = (rec as unknown as Record<string, unknown>)[keyPathFor(storeName)] ?? (rec as { id?: unknown }).id;
+            if (demoKey != null) {
+              const keyCol = KEY_BY_TABLE[table] ?? 'id';
+              await supabase.from(table).delete().eq('user_id', userId).eq(keyCol, String(demoKey));
+            }
+          } catch {
+            /* best effort — tenta no próximo pull */
+          }
+          continue;
+        }
+        if (storeName === 'meta' && isSeedDemoMeta(rec)) {
+          try {
+            const demoId = (rec as unknown as { id?: unknown }).id;
+            if (demoId != null) await supabase.from(table).delete().eq('user_id', userId).eq('id', String(demoId));
+          } catch {
+            /* best effort */
+          }
+          continue;
+        }
         // Meta: ignora chaves de device (defesa extra).
         if (storeName === 'meta' && !isSyncedMetaKey((rec as unknown as { key?: string }).key)) continue;
         // Chave primária real de cada store (prop_extensions usa accountId).
@@ -435,7 +471,9 @@ export function createSupabaseSync(
         const keyPath = keyPathFor(storeName);
         const locals = await ds.list(storeName);
         const missing = locals
-          .map((r) => String((r as Record<string, unknown>)[keyPath] ?? ''))
+          .map((r) => r as Record<string, unknown>)
+          .filter((r) => !isSeedDemoRecord(storeName, r))
+          .map((r) => String(r[keyPath] ?? ''))
           .filter((id) => id && !remoteIds.has(id));
         if (missing.length > 0) {
           localOnlyCounts[storeName] = missing.length;
@@ -529,6 +567,7 @@ export function createSupabaseSync(
       }
       const rows = recs
         .filter((r) => !(storeName === 'meta' && !isSyncedMetaKey(r.key)))
+        .filter((r) => (storeName === 'meta' ? !isSeedDemoMeta(r) : !isSeedDemoRecord(storeName, r)))
         .map((r) => compactRow({ ...camelToSnake(r), user_id: userId }));
       // Mesmo agrupamento por conjunto de colunas do `push` (evita o NULL do PostgREST em
       // lotes que misturam formatos de registro). Cada grupo é fatiado em chunks de 200.

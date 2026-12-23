@@ -7,7 +7,7 @@ import ModuleTabsWithPeriod from '../../ModuleTabsWithPeriod';
 import usePageData from '../../usePageData';
 import { fmtMoney } from '@apps/ui/currency';
 import { Activity, LineChart, CalendarDays } from 'lucide-react';
-import { monthlySeries, computeFreeCash, computeFreeCashPeriod, inPeriod, tradeNetPnl } from '@apps/lib/db';
+import { monthlySeries, computeFreeCash, computeFreeCashPeriod, inPeriod, tradeNetPnl, strategyMetrics, robotPerformance } from '@apps/lib/db';
 import { usePeriod } from '@apps/state';
 import { DashSkeleton, ActionableError } from '@apps/ui/DataState';
 import {
@@ -19,17 +19,19 @@ export default function ReportsPage() {
   const { toast } = useToast();
   const { period, setPeriod } = usePeriod();
   const { loading, data, error, reload: load } = usePageData('reports', async (f) => {
-    const [txs, nw, snapshots, trades, payouts] = await Promise.all([
+    const [txs, nw, snapshots, trades, payouts, strategies, robots] = await Promise.all([
       f.ds.transactions.list(),
       f.wealth.netWorth(),
       f.wealth.netWorthSeries(),
       f.ds.trades.list(),
       f.ds.payouts.list(),
+      f.ds.strategies.list(),
+      f.ds.robots.list(),
     ]);
     const ym = new Date().toISOString().slice(0, 7);
     const series = monthlySeries(txs, 12, ym);
     const freeCash = computeFreeCash(txs, ym);
-    return { series, freeCash, nw, snapshots, ym, txs, trades, payouts };
+    return { series, freeCash, nw, snapshots, ym, txs, trades, payouts, strategies, robots };
   });
 
   // Período selecionado: KPIs + waterfall (fluxo do patrimônio).
@@ -50,6 +52,24 @@ export default function ReportsPage() {
       freeCash,
       waterfall: { entradas: r2(entradas), gastos: r2(gastos), custos: r2(custos), tradingPnl: r2(tradingPnl), payoutNet: r2(payoutNet), variacao: r2(entradas - gastos - custos + tradingPnl) },
     };
+  }, [data, period]);
+
+  const periodStrategyRobots = useMemo(() => {
+    if (!data) return [];
+    const periodTrades = (data.trades ?? []).filter((t) => t.exitPrice != null && inPeriod(t.exitDatetime || t.entryDatetime, period, []));
+    const strategyName = new Map((data.strategies ?? []).map((s) => [s.id, s.name]));
+    const pct = (value) => (value == null ? '—' : `${(Number(value) * 100).toFixed(1)}%`);
+    const pf = (value) => (value === 'infinity' ? '∞' : value === 'n/a' || value == null ? '—' : Number(value).toFixed(2));
+    const rows = [];
+    for (const strategy of data.strategies ?? []) {
+      const m = strategyMetrics(strategy.id, periodTrades);
+      rows.push({ key: `s-${strategy.id}`, kind: 'Estratégia', name: strategy.name, link: '—', n: m.n, wr: m.n ? pct(m.winRate) : '—', avgR: m.n ? `${Number(m.avgR).toFixed(2)}R` : '—', pf: m.n ? pf(m.profitFactor) : '—', pnl: m.weightedPnL, extra: '—' });
+    }
+    for (const robot of data.robots ?? []) {
+      const perf = robotPerformance(robot, periodTrades);
+      rows.push({ key: `r-${robot.id}`, kind: 'Robô', name: robot.name, link: robot.strategyId ? (strategyName.get(robot.strategyId) || robot.strategyId) : '—', n: perf.n, wr: perf.n ? pct(perf.winRate) : '—', avgR: perf.n ? `${Number(perf.avgR).toFixed(2)}R` : '—', pf: perf.n ? pf(perf.profitFactor) : '—', pnl: perf.realizedPnL, extra: `${pct(perf.returnPct)} de ${fmtMoney(robot.capital)}` });
+    }
+    return rows;
   }, [data, period]);
 
   const financeRef = useRef(finance);
@@ -119,6 +139,34 @@ export default function ReportsPage() {
               <div className="muted">entradas − gastos</div>
             </div>
           </div>
+
+          {periodStrategyRobots.length > 0 && (
+            <div className="dash-section">
+              <div className="dash-title"><span><Activity size={14} /> Estratégias e robôs no período</span></div>
+              <div className="dash-table-wrap">
+                <table className="dash-table">
+                  <thead>
+                    <tr><th>Tipo</th><th>Nome</th><th>Vínculo</th><th>Trades</th><th>Winrate</th><th>Avg R</th><th>PF</th><th>PnL</th><th>Extra</th></tr>
+                  </thead>
+                  <tbody>
+                    {periodStrategyRobots.map((row) => (
+                      <tr key={row.key}>
+                        <td>{row.kind}</td>
+                        <td>{row.name}</td>
+                        <td>{row.link}</td>
+                        <td>{row.n}</td>
+                        <td>{row.wr}</td>
+                        <td>{row.avgR}</td>
+                        <td>{row.pf}</td>
+                        <td className={row.pnl >= 0 ? 'dash-pos' : 'dash-neg'}>{fmtMoney(row.pnl, 'USD')}</td>
+                        <td>{row.extra}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
 
           {periodView && (
             <div className="dash-section">

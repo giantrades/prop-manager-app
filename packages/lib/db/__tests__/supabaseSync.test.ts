@@ -16,15 +16,24 @@ function mockSupabase() {
   const calls: {
     upsert: Array<{ table: string; rows: unknown[]; onConflict?: string }>;
     select: Array<{ table: string; from: number; to: number }>;
+    deletes: Array<{ table: string; filters: Array<[string, unknown]> }>;
     selectResults?: Record<string, unknown[]>;
     selectErrors?: Record<string, unknown>;
     subscribedTables: string[];
-  } = { upsert: [], select: [], subscribedTables: [] };
+  } = { upsert: [], select: [], deletes: [], subscribedTables: [] };
   const make = (table: string) => ({
     upsert: async (rows: unknown[], opts?: { onConflict?: string }) => {
       calls.upsert.push({ table, rows, onConflict: opts?.onConflict });
       return { error: null };
     },
+    delete: () => ({
+      eq: (k1: string, v1: unknown) => ({
+        eq: async (k2: string, v2: unknown) => {
+          calls.deletes.push({ table, filters: [[k1, v1], [k2, v2]] });
+          return { error: null };
+        },
+      }),
+    }),
     select: () => ({
       eq: (_k: string, _v: unknown) => ({
         // O client REAL do supabase resolve pra `{ data, error }` (não pra array).
@@ -126,6 +135,46 @@ describe('Fase 6/7 — supabaseSync (borda snake_case)', () => {
     expect(r0.kind).toBe('wallet');
   });
 
+  it('push de strategy/robot/strategy_rule grava nas tabelas corretas em snake_case', async () => {
+    const { ds } = makeDs();
+    const { supabase, calls } = mockSupabase();
+    const sync = createSupabaseSync(supabase as any, ds, async () => 'user-1');
+    await sync.push([
+      {
+        entityType: 'strategy',
+        record: {
+          id: 'st-1', name: 'Rompimento', symbols: ['/MGCG27:XCEC'], tags: ['scalp'],
+          aiReportedMetrics: { avgR: 0.4 }, createdAt: '2026-01-01T00:00:00Z',
+          updatedAt: '2026-01-01T00:00:00Z', deviceId: 'dev', version: 1,
+        } as any,
+      },
+      {
+        entityType: 'robot',
+        record: {
+          id: 'rb-1', name: 'Robô 1', strategyId: 'st-1', capital: 1000,
+          maxRiskPerTradePct: 0.5, maxDailyLossPct: 2, createdAt: '2026-01-01T00:00:00Z',
+          updatedAt: '2026-01-01T00:00:00Z', deviceId: 'dev', version: 1,
+        } as any,
+      },
+      {
+        entityType: 'strategy_rule',
+        record: {
+          id: 'rule-1', strategyId: 'st-1', ruleVersion: 'v1', status: 'validated',
+          source: 'ai_import', spec: { entry: { direction: 'long', conditions: ['c1'] } },
+          createdAt: '2026-01-01T00:00:00Z', approvedAt: '2026-01-01T01:00:00Z',
+          updatedAt: '2026-01-01T01:00:00Z', deviceId: 'dev', version: 1,
+        } as any,
+      },
+    ]);
+    const byTable = Object.fromEntries(calls.upsert.map((c) => [c.table, c.rows[0] as Record<string, unknown>]));
+    expect(byTable.strategies.id).toBe('st-1');
+    expect(byTable.strategies.ai_reported_metrics).toEqual({ avgR: 0.4 });
+    expect(byTable.robots.strategy_id).toBe('st-1');
+    expect(byTable.robots.max_risk_per_trade_pct).toBe(0.5);
+    expect(byTable.strategy_rules.rule_version).toBe('v1');
+    expect(byTable.strategy_rules.spec).toEqual({ entry: { direction: 'long', conditions: ['c1'] } });
+  });
+
   it('meta sincroniza por denylist: dados do usuário sobem, estado do device não', async () => {
     const { ds } = makeDs();
     const { supabase, calls } = mockSupabase();
@@ -207,6 +256,44 @@ describe('Fase 6/7 — supabaseSync (borda snake_case)', () => {
     expect(res.errors.some((e) => e.includes('accounts'))).toBe(true);
     expect(res.applied).toBeGreaterThanOrEqual(1);
     expect(await ds.trades.list()).toHaveLength(1);
+  });
+
+  it('demo NUNCA sobe para a nuvem (push ignora ids do seed)', async () => {
+    const { ds } = makeDs();
+    const { supabase, calls } = mockSupabase();
+    const sync = createSupabaseSync(supabase as any, ds, async () => 'user-1');
+    const result = await sync.push([
+      { entityType: 'account', record: { id: 'acct-xp', kind: 'investment', name: 'XP', updatedAt: 't', deviceId: 'd', version: 0 } as any },
+      { entityType: 'trade', record: { id: 'trade-demo-0', symbol: 'EURUSD', updatedAt: 't', deviceId: 'd', version: 0 } as any },
+      { entityType: 'position', record: { id: 'pos-btc', symbol: 'BTC', updatedAt: 't', deviceId: 'd', version: 0 } as any },
+      { entityType: 'account', record: { id: 'acct-user', kind: 'bank', name: 'Meu', updatedAt: 't', deviceId: 'd', version: 0 } as any },
+    ]);
+    expect(result.count).toBe(1);
+    expect(calls.upsert).toHaveLength(1);
+    expect((calls.upsert[0].rows[0] as Record<string, unknown>).id).toBe('acct-user');
+  });
+
+  it('pull apaga no remoto e NÃO aplica dados demo que já poluíram a nuvem', async () => {
+    const { ds } = makeDs();
+    const { supabase, calls } = mockSupabase();
+    calls.selectResults = {
+      accounts: [
+        { id: 'acct-xp', user_id: 'u1', kind: 'investment', name: 'XP', updated_at: 't', device_id: 'd', version: 1 },
+        { id: 'acct-user', user_id: 'u1', kind: 'bank', name: 'Meu', updated_at: 't', device_id: 'd', version: 1 },
+      ],
+      positions: [
+        { id: 'pos-btc', user_id: 'u1', account_id: 'acct-binance', symbol: 'BTC', updated_at: 't', device_id: 'd', version: 1 },
+      ],
+    };
+    const sync = createSupabaseSync(supabase as any, ds, async () => 'user-1');
+    const res = await sync.pull();
+    expect((await ds.accounts.list()).map((a) => a.id)).toEqual(['acct-user']);
+    expect(await ds.positions.list()).toHaveLength(0);
+    expect(calls.deletes).toEqual(expect.arrayContaining([
+      expect.objectContaining({ table: 'accounts', filters: expect.arrayContaining([['id', 'acct-xp']]) }),
+      expect.objectContaining({ table: 'positions', filters: expect.arrayContaining([['id', 'pos-btc']]) }),
+    ]));
+    expect(res.remoteCounts.accounts).toBe(2);
   });
 
   it('pull reporta emptyStores (nuvem vazia → backfill do aparelho)', async () => {

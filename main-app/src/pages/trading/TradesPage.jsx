@@ -22,20 +22,25 @@ export default function TradesPage() {
   const { toast } = useToast();
   // Cache SWR por rota: voltar p/ a aba não refaz skeleton.
   const { loading, data, reload: load } = usePageData('trades', async (f) => {
-    const [t, a, firms] = await Promise.all([
+    const [t, a, firms, strategyEntities, robotEntities] = await Promise.all([
       f.ds.trades.list(),
       f.ds.accounts.list(),
       listFirms(f.ds),
+      f.ds.strategies.list(),
+      f.ds.robots.list(),
     ]);
     return {
       trades: t.sort((x, y) => (y.entryDatetime || '').localeCompare(x.entryDatetime || '')),
       accounts: a,
       firms,
+      strategyEntities,
+      robots: robotEntities,
     };
   });
   const trades = data?.trades ?? [];
   const accounts = data?.accounts ?? [];
   const firms = data?.firms ?? [];
+  const robots = data?.robots ?? [];
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState(null);
   const csvRef = useRef(null);
@@ -52,9 +57,12 @@ export default function TradesPage() {
   }, [searchParams, setSearchParams]);
 
   const strategies = useMemo(() => {
-    const ids = [...new Set(trades.map((t) => t.strategyId).filter((s) => !!s))];
-    return ids.map((id) => ({ id, name: id }));
-  }, [trades]);
+    const map = new Map((data?.strategyEntities ?? []).map((s) => [s.id, { id: s.id, name: s.name }]));
+    for (const trade of trades) {
+      if (trade.strategyId && !map.has(trade.strategyId)) map.set(trade.strategyId, { id: trade.strategyId, name: trade.strategyId });
+    }
+    return [...map.values()];
+  }, [trades, data]);
 
   const handleSubmit = useCallback(
     async (trade) => {
@@ -117,9 +125,9 @@ export default function TradesPage() {
   );
 
   const handleExport = useCallback(() => {
-    const header = ['symbol', 'direction', 'qty', 'entryPrice', 'exitPrice', 'entryDatetime', 'exitDatetime', 'resultNet', 'resultR', 'strategyId'];
+    const header = ['symbol', 'direction', 'qty', 'entryPrice', 'exitPrice', 'entryDatetime', 'exitDatetime', 'resultNet', 'resultR', 'strategyId', 'robotId'];
     const rows = trades.map((t) => [
-      t.symbol, t.direction, t.qty, t.entryPrice, t.exitPrice ?? '', t.entryDatetime, t.exitDatetime ?? '', t.resultNet ?? 0, t.resultR ?? '', t.strategyId ?? '',
+      t.symbol, t.direction, t.qty, t.entryPrice, t.exitPrice ?? '', t.entryDatetime, t.exitDatetime ?? '', t.resultNet ?? 0, t.resultR ?? '', t.strategyId ?? '', t.robotId ?? '',
     ].map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(','));
     const csv = [header.join(','), ...rows].join('\n');
     const blob = new Blob([csv], { type: 'text/csv' });
@@ -172,6 +180,7 @@ export default function TradesPage() {
           trade={editing}
           accounts={accounts}
           strategies={strategies}
+          robots={robots}
           onSubmit={handleSubmit}
           onCancel={() => { setShowForm(false); setEditing(null); }}
         />
