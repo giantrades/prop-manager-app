@@ -5,8 +5,11 @@
 import React, { useMemo, useState } from 'react';
 import { NavLink } from 'react-router-dom';
 import {
-  ResponsiveContainer, PieChart, Pie, Cell, Tooltip, ComposedChart, Area, Line, BarChart, Bar, XAxis, YAxis, CartesianGrid, Legend,
+  ResponsiveContainer, PieChart, Pie, Cell, Tooltip, ComposedChart, Area, Line, BarChart, Bar, XAxis, YAxis, CartesianGrid,
 } from 'recharts';
+import {
+  ChartLegend, CHART_MARGIN, CHART_GRID_STROKE, CHART_TOOLTIP_STYLE, X_AXIS_PROPS, Y_AXIS_PROPS, fmtMonthYearTick,
+} from '@apps/ui/chartUi';
 import ModuleTabsWithPeriod from '../../ModuleTabsWithPeriod';
 import useEngineData from '../../useEngineData';
 import WidgetGrid from '@apps/ui/WidgetGrid';
@@ -222,6 +225,10 @@ export default function GastosDashboardPage() {
       if (rest > 0) row.__outros = rest;
       return row;
     });
+    const trendKeys = topCats.filter((cid) => trend.some((p) => Number(p[cid]) > 0));
+    const hasOutros = trend.some((p) => Number(p.__outros) > 0);
+    const hasTrendData = trendKeys.length > 0 || hasOutros;
+    const hasCashflowData = series.some((s) => Math.abs(s.Entradas) > 0 || Math.abs(s.Gastos) > 0 || Math.abs(s.Saldo) > 0);
     // Impostos: categorias com group='imposto' (IR, DARF, ITBI, IPTU, IOF, Cripto, Exterior...).
     const taxIds = new Set(cats.filter((c) => c.group === 'imposto').map((c) => c.id));
     const taxGroups = groups.filter((g) => taxIds.has(g.categoryId));
@@ -272,6 +279,7 @@ export default function GastosDashboardPage() {
       lifestyle: lifestyleCoverage(txs, refYm),
       insights: expenseInsights(txs, cats, refYm, budgets[refYm] ?? {}),
       taxGroups, taxTotal, taxAllTime, savingsRate, prevSavingsRate, trend, topCats,
+      trendKeys, hasOutros, hasTrendData, hasCashflowData,
       taxPending: Number(taxPending.toFixed(2)),
       delta, rollup, cardInvoices, projection,
       spark: { income: series.map((s) => s.Entradas), expenses: series.map((s) => s.Gastos), balance: series.map((s) => s.Saldo) },
@@ -356,7 +364,7 @@ export default function GastosDashboardPage() {
                       >
                         {donutShown.map((d) => <Cell key={d.id} fill={d.color} cursor="pointer" opacity={focusCat && focusCat !== d.id ? 0.35 : 1} />)}
                       </Pie>
-                      <Tooltip contentStyle={{ background: '#161b25', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 10, fontSize: 12 }} formatter={(v) => fmtMoney(v, 'USD')} />
+                      <Tooltip contentStyle={CHART_TOOLTIP_STYLE} formatter={(v) => fmtMoney(v, 'USD')} />
                     </PieChart>
                   </ResponsiveContainer>
                   <div className="gd-legend">
@@ -379,28 +387,41 @@ export default function GastosDashboardPage() {
 
             <div className="dash-section" key="cashflow" data-label="Entrou × Gastou">
               <div className="dash-title"><span><Activity size={14} /> Entrou × Gastou (6 meses)</span></div>
-              <ResponsiveContainer width="100%" height={260}>
-                <ComposedChart data={view.series} margin={{ top: 10, right: 12, left: 4, bottom: 4 }}>
-                  <defs>
-                    <linearGradient id="gd-in" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="#2ecc71" stopOpacity={0.4} />
-                      <stop offset="100%" stopColor="#2ecc71" stopOpacity={0.02} />
-                    </linearGradient>
-                    <linearGradient id="gd-out" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="#e74c3c" stopOpacity={0.4} />
-                      <stop offset="100%" stopColor="#e74c3c" stopOpacity={0.02} />
-                    </linearGradient>
-                  </defs>
-                  <CartesianGrid stroke="rgba(255,255,255,0.06)" />
-                  <XAxis dataKey="ym" tick={{ fontSize: 10, fill: '#a1a7b3' }} />
-                  <YAxis tick={{ fontSize: 10, fill: '#a1a7b3' }} width={52} tickFormatter={(v) => (Math.abs(v) >= 1000 ? `${(v / 1000).toFixed(0)}k` : `${v}`)} />
-                  <Tooltip contentStyle={{ background: '#161b25', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 10, fontSize: 12 }} formatter={(v) => fmtMoney(v, 'USD')} />
-                  <Legend wrapperStyle={{ fontSize: 11 }} />
-                  <Area type="monotone" dataKey="Entradas" stroke="#2ecc71" fill="url(#gd-in)" strokeWidth={2} />
-                  <Area type="monotone" dataKey="Gastos" stroke="#e74c3c" fill="url(#gd-out)" strokeWidth={2} />
-                  <Line type="monotone" dataKey="Saldo" stroke="#7c5cff" strokeWidth={2} dot={false} />
-                </ComposedChart>
-              </ResponsiveContainer>
+              {!view.hasCashflowData ? (
+                <div className="chart-empty">Sem entradas ou gastos nos últimos 6 meses.</div>
+              ) : (
+                <div className="chart-box">
+                  <ResponsiveContainer width="100%" height={240}>
+                    <ComposedChart data={view.series} margin={CHART_MARGIN}>
+                      <defs>
+                        <linearGradient id="gd-in" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="0%" stopColor="#2ecc71" stopOpacity={0.4} />
+                          <stop offset="100%" stopColor="#2ecc71" stopOpacity={0.02} />
+                        </linearGradient>
+                        <linearGradient id="gd-out" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="0%" stopColor="#e74c3c" stopOpacity={0.4} />
+                          <stop offset="100%" stopColor="#e74c3c" stopOpacity={0.02} />
+                        </linearGradient>
+                      </defs>
+                      <CartesianGrid stroke={CHART_GRID_STROKE} vertical={false} />
+                      <XAxis dataKey="ym" {...X_AXIS_PROPS} tickFormatter={fmtMonthYearTick} />
+                      <YAxis {...Y_AXIS_PROPS} />
+                      <Tooltip contentStyle={CHART_TOOLTIP_STYLE} formatter={(v) => fmtMoney(v, 'USD')} />
+                      <Area type="monotone" dataKey="Entradas" stroke="#2ecc71" fill="url(#gd-in)" strokeWidth={2} dot={false} />
+                      <Area type="monotone" dataKey="Gastos" stroke="#e74c3c" fill="url(#gd-out)" strokeWidth={2} dot={false} />
+                      <Line type="monotone" dataKey="Saldo" stroke="#7c5cff" strokeWidth={2} dot={false} />
+                    </ComposedChart>
+                  </ResponsiveContainer>
+                  <ChartLegend
+                    align="center"
+                    items={[
+                      { name: 'Entradas', color: '#2ecc71', shape: 'line' },
+                      { name: 'Gastos', color: '#e74c3c', shape: 'line' },
+                      { name: 'Saldo', color: '#7c5cff', shape: 'line' },
+                    ]}
+                  />
+                </div>
+              )}
             </div>
 
             <div className="dash-section" key="savings" data-label="Taxa de poupança">
@@ -567,22 +588,30 @@ export default function GastosDashboardPage() {
 
             <div className="dash-section" key="trend" data-label="Composição dos gastos">
               <div className="dash-title"><span><Activity size={14} /> Composição dos gastos (por mês)</span></div>
-              {view.trend.length < 2 ? (
-                <div className="gd-empty">Período curto para tendência.</div>
+              {view.trend.length < 2 || !view.hasTrendData ? (
+                <div className="chart-empty">Sem despesas para compor a tendência no período.</div>
               ) : (
-                <ResponsiveContainer width="100%" height={260}>
-                  <BarChart data={view.trend} margin={{ top: 10, right: 12, left: 4, bottom: 4 }}>
-                    <CartesianGrid stroke="rgba(255,255,255,0.06)" />
-                    <XAxis dataKey="ym" tick={{ fontSize: 10, fill: '#a1a7b3' }} />
-                    <YAxis tick={{ fontSize: 10, fill: '#a1a7b3' }} width={52} tickFormatter={(v) => (Math.abs(v) >= 1000 ? `${(v / 1000).toFixed(0)}k` : v)} />
-                    <Tooltip contentStyle={{ background: '#161b25', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 10, fontSize: 12 }} formatter={(v) => fmtMoney(v, 'USD')} />
-                    <Legend wrapperStyle={{ fontSize: 11 }} />
-                    {view.topCats.map((cid) => (
-                      <Bar key={cid} dataKey={cid} stackId="a" name={catName(cid)} fill={COLORS[catMeta(cid).color] || COLORS.gray} />
-                    ))}
-                    <Bar dataKey="__outros" stackId="a" name="Outros" fill={COLORS.gray} />
-                  </BarChart>
-                </ResponsiveContainer>
+                <div className="chart-box">
+                  <ResponsiveContainer width="100%" height={240}>
+                    <BarChart data={view.trend} margin={CHART_MARGIN}>
+                      <CartesianGrid stroke={CHART_GRID_STROKE} vertical={false} />
+                      <XAxis dataKey="ym" {...X_AXIS_PROPS} />
+                      <YAxis {...Y_AXIS_PROPS} />
+                      <Tooltip contentStyle={CHART_TOOLTIP_STYLE} formatter={(v) => fmtMoney(v, 'USD')} />
+                      {view.trendKeys.map((cid) => (
+                        <Bar key={cid} dataKey={cid} stackId="a" name={catName(cid)} fill={COLORS[catMeta(cid).color] || COLORS.gray} maxBarSize={46} />
+                      ))}
+                      {view.hasOutros && <Bar dataKey="__outros" stackId="a" name="Outros" fill={COLORS.gray} maxBarSize={46} />}
+                    </BarChart>
+                  </ResponsiveContainer>
+                  <ChartLegend
+                    align="center"
+                    items={[
+                      ...view.trendKeys.map((cid) => ({ name: catName(cid), color: COLORS[catMeta(cid).color] || COLORS.gray, shape: 'bar' })),
+                      ...(view.hasOutros ? [{ name: 'Outros', color: COLORS.gray, shape: 'bar' }] : []),
+                    ]}
+                  />
+                </div>
               )}
             </div>
 

@@ -7,6 +7,7 @@ import {
   XAxis, YAxis, CartesianGrid, Tooltip,
 } from 'recharts';
 import { Activity, Receipt, TrendingUp, Wallet, Target, Bell, CalendarDays, Sigma } from 'lucide-react';
+import { CHART_MARGIN, CHART_GRID_STROKE, CHART_TOOLTIP_STYLE, X_AXIS_PROPS, Y_AXIS_PROPS } from './chartUi';
 import { fmtMoney as fmtMoneyShared } from './currency';
 import WidgetGrid from './WidgetGrid';
 import StatRow from './StatRow';
@@ -42,8 +43,7 @@ function fmtPct(value: number | null | undefined): string {
   const v = value * 100;
   return `${v >= 0 ? '+' : ''}${v.toFixed(1)}%`;
 }
-const shortYm = (ym: string): string => `${String(ym).slice(5, 7)}/${String(ym).slice(2, 4)}`;const tip = { background: '#161b25', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 10, fontSize: 12 };
-const kfmt = (v: number): string => (Math.abs(v) >= 1000 ? `${(v / 1000).toFixed(0)}k` : `${v}`);
+const shortYm = (ym: string): string => `${String(ym).slice(5, 7)}/${String(ym).slice(2, 4)}`;
 interface DeltaProps {
   current: number;
   previous: number | null | undefined;
@@ -147,24 +147,26 @@ export default function HomeCommandCenter({ snapshot = null, actions = [], insig
             <div className="hc-stat"><span className="hc-stat-label">Acumulado</span><span className="hc-stat-value">{fmtMoney(trading.length ? trading[trading.length - 1].pnl : 0, 'USD')} <Delta currency="USD" current={trading.length ? trading[trading.length - 1].pnl : 0} previous={snapshot.previous?.tradingPnl ?? null} /></span></div>
           </div>
           {trading.length > 1 && (
-            <ResponsiveContainer width="100%" height={150}>
-              <AreaChart data={trading.map((t) => ({ ...t, label: shortYm(t.ym) }))} margin={{ top: 6, right: 6, left: 0, bottom: 0 }}>
-                <defs>
-                  <linearGradient id="hc-tr" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#7c5cff" stopOpacity={0.5} />
-                    <stop offset="100%" stopColor="#7c5cff" stopOpacity={0.02} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid stroke="rgba(255,255,255,0.06)" />
-                <XAxis dataKey="label" tick={{ fontSize: 10, fill: '#a1a7b3' }} />
-                <YAxis tick={{ fontSize: 10, fill: '#a1a7b3' }} width={44} tickFormatter={kfmt} />
-                <Tooltip contentStyle={tip} formatter={(v) => fmtMoney(v, 'USD')} />
-                <Area type="monotone" dataKey="pnl" stroke="#7c5cff" fill="url(#hc-tr)" strokeWidth={2} />
-                {payoutMonths.map((m) => (
-                  <ReferenceDot key={m.label} x={m.label} y={m.value} r={4} fill="#10b981" stroke="#0f1218" strokeWidth={2} />
-                ))}
-              </AreaChart>
-            </ResponsiveContainer>
+            <div className="chart-box">
+              <ResponsiveContainer width="100%" height={150}>
+                <AreaChart data={trading.map((t) => ({ ...t, label: shortYm(t.ym) }))} margin={CHART_MARGIN}>
+                  <defs>
+                    <linearGradient id="hc-tr" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor="#7c5cff" stopOpacity={0.5} />
+                      <stop offset="100%" stopColor="#7c5cff" stopOpacity={0.02} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid stroke={CHART_GRID_STROKE} vertical={false} />
+                  <XAxis dataKey="label" {...X_AXIS_PROPS} />
+                  <YAxis {...Y_AXIS_PROPS} width={44} />
+                  <Tooltip contentStyle={CHART_TOOLTIP_STYLE} formatter={(v) => fmtMoney(v, 'USD')} />
+                  <Area type="monotone" dataKey="pnl" name="PnL" stroke="#7c5cff" fill="url(#hc-tr)" strokeWidth={2} dot={false} />
+                  {payoutMonths.map((m) => (
+                    <ReferenceDot key={m.label} x={m.label} y={m.value} r={4} fill="#10b981" stroke="#0f1218" strokeWidth={2} />
+                  ))}
+                </AreaChart>
+              </ResponsiveContainer>
+            </div>
           )}
         </Widget>)}
 
@@ -181,7 +183,7 @@ export default function HomeCommandCenter({ snapshot = null, actions = [], insig
                   <Pie data={expensePie} dataKey="value" nameKey="name" innerRadius={40} outerRadius={64} paddingAngle={2}>
                     {expensePie.map((d) => <Cell key={d.name} fill={d.color} />)}
                   </Pie>
-                  <Tooltip contentStyle={tip} formatter={(v) => fmtMoney(v, 'USD')} />
+                  <Tooltip contentStyle={CHART_TOOLTIP_STYLE} formatter={(v) => fmtMoney(v, 'USD')} />
                 </PieChart>
               </ResponsiveContainer>
               <div className="hc-legend">
@@ -206,7 +208,7 @@ export default function HomeCommandCenter({ snapshot = null, actions = [], insig
                   <Pie data={classPie} dataKey="value" nameKey="name" innerRadius={46} outerRadius={70} paddingAngle={2}>
                     {classPie.map((d) => <Cell key={d.name} fill={d.color} />)}
                   </Pie>
-                  <Tooltip contentStyle={tip} formatter={(v) => fmtMoney(v, 'USD')} />
+                  <Tooltip contentStyle={CHART_TOOLTIP_STYLE} formatter={(v) => fmtMoney(v, 'USD')} />
                 </PieChart>
               </ResponsiveContainer>
               <div className="hc-legend">

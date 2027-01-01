@@ -12,6 +12,7 @@ import type { Account, AccountDashboard, Payout, PropExtension } from '@apps/lib
 import {
   ResponsiveContainer, AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip,
 } from 'recharts';
+import { CHART_MARGIN, CHART_GRID_STROKE, CHART_TOOLTIP_STYLE, X_AXIS_PROPS, Y_AXIS_PROPS } from './chartUi';
 import { Ghost } from 'lucide-react';
 
 
@@ -100,20 +101,20 @@ export default function AccountDetail({ account, prop = null, dashboard = null, 
       {dashboard.series.length > 1 && (
         <div className="ad-section">
           <div className="ad-section-title">Equity da conta</div>
-          <div style={{ width: '100%', height: 200 }}>
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={dashboard.series.map((p) => ({ at: String(p.at).slice(5, 10), equity: p.equity }))}>
+          <div className="chart-box">
+            <ResponsiveContainer width="100%" height={200}>
+              <AreaChart data={dashboard.series.map((p) => ({ at: String(p.at).slice(5, 10), equity: p.equity }))} margin={CHART_MARGIN}>
                 <defs>
                   <linearGradient id={`adg-${gid}`} x1="0" y1="0" x2="0" y2="1">
                     <stop offset="0%" stopColor="#7c5cff" stopOpacity={0.4} />
                     <stop offset="100%" stopColor="#7c5cff" stopOpacity={0} />
                   </linearGradient>
                 </defs>
-                <CartesianGrid stroke="rgba(255,255,255,0.06)" />
-                <XAxis dataKey="at" tick={{ fontSize: 10, fill: '#a1a7b3' }} minTickGap={28} />
-                <YAxis tick={{ fontSize: 10, fill: '#a1a7b3' }} width={56} tickFormatter={(v) => (Math.abs(v) >= 1000 ? `${(v / 1000).toFixed(0)}k` : `${v}`)} />
-                <Tooltip contentStyle={{ background: '#161b25', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 8 }} />
-                <Area type="monotone" dataKey="equity" stroke="#7c5cff" strokeWidth={2} fill={`url(#adg-${gid})`} />
+                <CartesianGrid stroke={CHART_GRID_STROKE} vertical={false} />
+                <XAxis dataKey="at" {...X_AXIS_PROPS} minTickGap={26} />
+                <YAxis {...Y_AXIS_PROPS} width={56} />
+                <Tooltip contentStyle={CHART_TOOLTIP_STYLE} formatter={(v) => fmtMoney(Number(v))} />
+                <Area type="monotone" dataKey="equity" name="Equity" stroke="#7c5cff" strokeWidth={2} fill={`url(#adg-${gid})`} dot={false} />
               </AreaChart>
             </ResponsiveContainer>
           </div>

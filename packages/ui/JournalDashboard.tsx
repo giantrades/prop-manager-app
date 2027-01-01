@@ -19,6 +19,7 @@ import {
   ReferenceDot,
 } from 'recharts';
 import { tradeNetPnl, winrate, profitFactor, formatDate, parseDate } from '@apps/lib/db';
+import { CHART_MARGIN, CHART_GRID_STROKE, CHART_TOOLTIP_STYLE, X_AXIS_PROPS, Y_AXIS_PROPS } from './chartUi';
 import type { Trade, Payout, ProfitFactor } from '@apps/lib/db';
 
 // Chave de dia LOCAL (mesma regra do calendarPnl/drawdown). Nunca `slice(0,10)` em ISO UTC,
@@ -213,26 +214,28 @@ export default function JournalDashboard({ trades = [], payouts = [], loading = 
         {data.equity.length === 0 ? (
           <div className="jd-empty">Sem trades fechados.</div>
         ) : (
-          <ResponsiveContainer width="100%" height={200}>
-            <LineChart data={data.equity} margin={{ top: 8, right: 8, bottom: 4, left: 8 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" />
-              <XAxis dataKey="at" tick={{ fill: '#a1a7b3', fontSize: 10 }} stroke="rgba(255,255,255,0.1)" />
-              <YAxis tick={{ fill: '#a1a7b3', fontSize: 10 }} stroke="rgba(255,255,255,0.1)" width={54} />
-              <Tooltip contentStyle={{ background: '#161b25', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 8 }} labelStyle={{ color: '#a1a7b3' }} />
-              <Line type="monotone" dataKey="equity" stroke="var(--brand, #7c5cff)" strokeWidth={2} dot={false} />
-              {showPayouts && payoutMarks.map((m) => (
-                <ReferenceDot
-                  key={m.at}
-                  x={m.at}
-                  y={m.y}
-                  r={5}
-                  fill="var(--yellow, #e1b12c)"
-                  stroke="#0f1218"
-                  label={{ value: fmtMoney(m.amount), position: 'top', fontSize: 10, fill: '#e1b12c' }}
-                />
-              ))}
-            </LineChart>
-          </ResponsiveContainer>
+          <div className="chart-box">
+            <ResponsiveContainer width="100%" height={200}>
+              <LineChart data={data.equity} margin={CHART_MARGIN}>
+                <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID_STROKE} vertical={false} />
+                <XAxis dataKey="at" {...X_AXIS_PROPS} minTickGap={24} />
+                <YAxis {...Y_AXIS_PROPS} width={54} />
+                <Tooltip contentStyle={CHART_TOOLTIP_STYLE} />
+                <Line type="monotone" dataKey="equity" stroke="#7c5cff" strokeWidth={2} dot={false} />
+                {showPayouts && payoutMarks.map((m) => (
+                  <ReferenceDot
+                    key={m.at}
+                    x={m.at}
+                    y={m.y}
+                    r={5}
+                    fill="#e1b12c"
+                    stroke="#0f1218"
+                    label={{ value: fmtMoney(m.amount), position: 'top', fontSize: 10, fill: '#e1b12c' }}
+                  />
+                ))}
+              </LineChart>
+            </ResponsiveContainer>
+          </div>
         )}
       </div>
 
@@ -242,15 +245,17 @@ export default function JournalDashboard({ trades = [], payouts = [], loading = 
         {data.drawdown.length === 0 ? (
           <div className="jd-empty">Sem trades fechados.</div>
         ) : (
-          <ResponsiveContainer width="100%" height={140}>
-            <AreaChart data={data.drawdown} margin={{ top: 8, right: 8, bottom: 4, left: 8 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" />
-              <XAxis dataKey="at" tick={{ fill: '#a1a7b3', fontSize: 10 }} stroke="rgba(255,255,255,0.1)" />
-              <YAxis tick={{ fill: '#a1a7b3', fontSize: 10 }} stroke="rgba(255,255,255,0.1)" width={54} />
-              <Tooltip contentStyle={{ background: '#161b25', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 8 }} labelStyle={{ color: '#a1a7b3' }} />
-              <Area type="monotone" dataKey="dd" stroke="var(--red, #e74c3c)" fill="rgba(231,76,60,0.15)" strokeWidth={2} />
-            </AreaChart>
-          </ResponsiveContainer>
+          <div className="chart-box">
+            <ResponsiveContainer width="100%" height={150}>
+              <AreaChart data={data.drawdown} margin={CHART_MARGIN}>
+                <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID_STROKE} vertical={false} />
+                <XAxis dataKey="at" {...X_AXIS_PROPS} minTickGap={24} />
+                <YAxis {...Y_AXIS_PROPS} width={54} />
+                <Tooltip contentStyle={CHART_TOOLTIP_STYLE} />
+                <Area type="monotone" dataKey="dd" stroke="#e74c3c" fill="rgba(231,76,60,0.15)" strokeWidth={2} dot={false} />
+              </AreaChart>
+            </ResponsiveContainer>
+          </div>
         )}
       </div>
     </div>

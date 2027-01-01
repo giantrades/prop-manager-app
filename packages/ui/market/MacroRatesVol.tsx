@@ -3,6 +3,7 @@
 import React, { useEffect } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip } from 'recharts';
+import { ChartLegend, CHART_MARGIN, CHART_GRID_STROKE, CHART_TOOLTIP_STYLE, X_AXIS_PROPS } from '../chartUi';
 import { changeClass, fmtPct, fmtPrice, injectMarketStyles } from './marketUi';
 import type { CreditStress, RateRow, VolRegime, YieldPoint, YieldSpreads } from '@apps/lib/db';
 
@@ -115,19 +116,17 @@ export default function MacroRatesVol({
           <div className="mk-empty">Sem dados de yield ainda.</div>
         ) : (
           <>
-            <div style={{ width: '100%', height: 260 }}>
-              <ResponsiveContainer width="100%" height="100%">
-                <LineChart data={curve} margin={{ top: 10, right: 14, bottom: 0, left: -14 }}>
-                  <CartesianGrid stroke="rgba(255,255,255,0.06)" strokeDasharray="2 4" />
-                  <XAxis dataKey="label" tick={{ fill: 'var(--muted, #a1a7b3)', fontSize: 11 }} tickLine={false} axisLine={false} />
-                  <YAxis domain={['auto', 'auto']} tick={{ fill: 'var(--muted, #a1a7b3)', fontSize: 10 }} tickLine={false} axisLine={false} width={44} tickFormatter={(v) => `${Number(v).toFixed(1)}%`} />
-                  <Tooltip
-                    contentStyle={{ background: 'rgba(18,20,26,0.96)', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 8, fontSize: 12 }}
-                    formatter={(v) => [`${Number(v).toFixed(2)}%`, 'Yield']}
-                  />
-                  <Line type="monotone" dataKey="value" stroke="#4f8cff" strokeWidth={2.2} dot={{ r: 3 }} isAnimationActive={false} />
+            <div className="chart-box">
+              <ResponsiveContainer width="100%" height={260}>
+                <LineChart data={curve} margin={CHART_MARGIN}>
+                  <CartesianGrid stroke={CHART_GRID_STROKE} strokeDasharray="2 4" vertical={false} />
+                  <XAxis dataKey="label" {...X_AXIS_PROPS} />
+                  <YAxis domain={['auto', 'auto']} tick={{ fill: '#a1a7b3', fontSize: 11 }} tickLine={false} axisLine={false} tickMargin={6} width={48} tickFormatter={(v) => `${Number(v).toFixed(1)}%`} />
+                  <Tooltip contentStyle={CHART_TOOLTIP_STYLE} formatter={(v) => [`${Number(v).toFixed(2)}%`, 'Yield']} />
+                  <Line type="monotone" dataKey="value" name="Yield" stroke="#4f8cff" strokeWidth={2.2} dot={{ r: 3 }} isAnimationActive={false} />
                 </LineChart>
               </ResponsiveContainer>
+              <ChartLegend align="center" items={[{ name: 'Yield (%)', color: '#4f8cff', shape: 'line' }]} />
             </div>
             <div className="mk-table">
               <div className="mk-table-head">

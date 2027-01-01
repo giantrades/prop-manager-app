@@ -6,6 +6,7 @@
 import { fmtMoney } from './currency';
 import React from 'react';
 import { ResponsiveContainer, BarChart, Bar, Cell, CartesianGrid, XAxis, YAxis, Tooltip } from 'recharts';
+import { CHART_MARGIN, CHART_GRID_STROKE, CHART_TOOLTIP_STYLE, Y_AXIS_PROPS } from './chartUi';
 
 
 const KIND_LABEL: Record<string, string> = {
@@ -60,19 +61,21 @@ export default function Wallets({ rows = [], loading = false }: {
       {rows.length > 0 && (
         <div className="wl-chart" role="img" aria-label="Gráfico de saldo por carteira">
           <div className="wl-chart-title">Saldo por carteira</div>
-          <ResponsiveContainer width="100%" height={Math.max(140, rows.length * 36)}>
-            <BarChart data={rows.map((r) => ({ name: r.account.name, saldo: r.balance }))} layout="vertical" margin={{ left: 8, right: 12, top: 4, bottom: 4 }}>
-              <CartesianGrid stroke="rgba(255,255,255,0.06)" />
-              <XAxis type="number" tick={{ fontSize: 10, fill: '#a1a7b3' }} />
-              <YAxis type="category" dataKey="name" tick={{ fontSize: 10, fill: '#a1a7b3' }} width={96} />
-              <Tooltip contentStyle={{ background: '#161b25', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 10, fontSize: 12 }} />
-              <Bar dataKey="saldo" radius={[0, 6, 6, 0]}>
-                {rows.map((r) => (
-                  <Cell key={r.account.id} fill={r.balance >= 0 ? '#2ecc71' : '#e74c3c'} />
-                ))}
-              </Bar>
-            </BarChart>
-          </ResponsiveContainer>
+          <div className="chart-box">
+            <ResponsiveContainer width="100%" height={Math.max(140, rows.length * 36)}>
+              <BarChart data={rows.map((r) => ({ name: r.account.name, saldo: r.balance }))} layout="vertical" margin={{ ...CHART_MARGIN, left: 4, right: 18 }}>
+                <CartesianGrid stroke={CHART_GRID_STROKE} horizontal={false} />
+                <XAxis type="number" tick={{ fontSize: 11, fill: '#a1a7b3' }} tickLine={false} axisLine={false} tickMargin={6} tickFormatter={(v) => (Math.abs(Number(v)) >= 1000 ? `${(Number(v) / 1000).toFixed(0)}k` : String(v))} />
+                <YAxis type="category" dataKey="name" tick={{ fontSize: 11, fill: '#a1a7b3' }} tickLine={false} axisLine={false} width={96} />
+                <Tooltip contentStyle={CHART_TOOLTIP_STYLE} />
+                <Bar dataKey="saldo" name="Saldo" radius={[0, 6, 6, 0]} maxBarSize={24}>
+                  {rows.map((r) => (
+                    <Cell key={r.account.id} fill={r.balance >= 0 ? '#2ecc71' : '#e74c3c'} />
+                  ))}
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
         </div>
       )}
 

@@ -3,7 +3,9 @@
 // fórmula aqui. Cores só por variável CSS.
 // Fonte: DOCS/10_MODULES/options/00-spec.md (sub-aba Smile).
 import React, { useMemo, useState } from 'react';
-import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ReferenceLine } from 'recharts';
+import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ReferenceLine } from 'recharts';
+import { ChartLegend, CHART_MARGIN, CHART_GRID_STROKE, CHART_TOOLTIP_STYLE } from '../chartUi';
+
 import type { OptionChainQuote } from '@apps/lib/db';
 import { ensureOptionStyles } from './optionStyles';
 
@@ -14,7 +16,6 @@ interface Props {
   spots?: Record<string, number>;
 }
 
-const tip = { background: 'var(--panel)', border: '1px solid var(--soft)', borderRadius: 10, fontSize: 12 };
 const pct = (v: number) => `${(v * 100).toFixed(1)}%`;
 
 export default function OptionSmile({ quotes, spots }: Props) {
@@ -78,18 +79,26 @@ export default function OptionSmile({ quotes, spots }: Props) {
       {hasData ? (
         <div className="card opx-panel">
           <span className="opx-title">Smile — IV por strike</span>
-          <ResponsiveContainer width="100%" height={280}>
-            <LineChart data={data} margin={{ top: 10, right: 16, left: 0, bottom: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="var(--soft)" />
-              <XAxis dataKey="strike" type="number" domain={['dataMin', 'dataMax']} tick={{ fontSize: 11 }} stroke="var(--muted)" tickFormatter={(v: number) => v.toFixed(0)} />
-              <YAxis tick={{ fontSize: 11 }} stroke="var(--muted)" tickFormatter={(v: number) => `${(v * 100).toFixed(0)}%`} width={48} />
-              <Tooltip contentStyle={tip} formatter={(v: number) => pct(v)} labelFormatter={(v: number) => `Strike ${Number(v).toFixed(2)}`} />
-              <Legend wrapperStyle={{ fontSize: 11 }} />
-              {spot != null && <ReferenceLine x={spot} stroke="var(--blue)" strokeDasharray="4 4" />}
-              <Line type="monotone" dataKey="call" name="Call IV" stroke="var(--green)" strokeWidth={2} dot={{ r: 3 }} connectNulls isAnimationActive={false} />
-              <Line type="monotone" dataKey="put" name="Put IV" stroke="var(--red)" strokeWidth={2} dot={{ r: 3 }} connectNulls isAnimationActive={false} />
-            </LineChart>
-          </ResponsiveContainer>
+          <div className="chart-box">
+            <ResponsiveContainer width="100%" height={260}>
+              <LineChart data={data} margin={CHART_MARGIN}>
+                <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID_STROKE} vertical={false} />
+                <XAxis dataKey="strike" type="number" domain={['dataMin', 'dataMax']} tick={{ fontSize: 11, fill: '#a1a7b3' }} tickLine={false} axisLine={{ stroke: 'rgba(255,255,255,0.12)' }} tickMargin={8} tickFormatter={(v: number) => v.toFixed(0)} />
+                <YAxis tick={{ fontSize: 11, fill: '#a1a7b3' }} tickLine={false} axisLine={false} tickMargin={6} tickFormatter={(v: number) => `${(v * 100).toFixed(0)}%`} width={46} />
+                <Tooltip contentStyle={CHART_TOOLTIP_STYLE} formatter={(v: number) => pct(v)} labelFormatter={(v: number) => `Strike ${Number(v).toFixed(2)}`} />
+                {spot != null && <ReferenceLine x={spot} stroke="#3498db" strokeDasharray="4 4" />}
+                <Line type="monotone" dataKey="call" name="Call IV" stroke="#2ecc71" strokeWidth={2} dot={{ r: 3 }} connectNulls isAnimationActive={false} />
+                <Line type="monotone" dataKey="put" name="Put IV" stroke="#e74c3c" strokeWidth={2} dot={{ r: 3 }} connectNulls isAnimationActive={false} />
+              </LineChart>
+            </ResponsiveContainer>
+            <ChartLegend
+              align="center"
+              items={[
+                { name: 'Call IV', color: '#2ecc71', shape: 'line' },
+                { name: 'Put IV', color: '#e74c3c', shape: 'line' },
+              ]}
+            />
+          </div>
         </div>
       ) : (
         <div className="card opx-empty">Sem IV disponível para este vencimento.</div>
@@ -98,15 +107,18 @@ export default function OptionSmile({ quotes, spots }: Props) {
       {term.length >= 2 ? (
         <div className="card opx-panel">
           <span className="opx-title">Estrutura a termo — IV ATM por vencimento</span>
-          <ResponsiveContainer width="100%" height={200}>
-            <LineChart data={term} margin={{ top: 10, right: 16, left: 0, bottom: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="var(--soft)" />
-              <XAxis dataKey="expiry" tick={{ fontSize: 11 }} stroke="var(--muted)" />
-              <YAxis tick={{ fontSize: 11 }} stroke="var(--muted)" tickFormatter={(v: number) => `${(v * 100).toFixed(0)}%`} width={48} />
-              <Tooltip contentStyle={tip} formatter={(v: number) => pct(v)} />
-              <Line type="monotone" dataKey="iv" name="IV ATM" stroke="var(--brand)" strokeWidth={2} dot={{ r: 3 }} isAnimationActive={false} />
-            </LineChart>
-          </ResponsiveContainer>
+          <div className="chart-box">
+            <ResponsiveContainer width="100%" height={200}>
+              <LineChart data={term} margin={CHART_MARGIN}>
+                <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID_STROKE} vertical={false} />
+                <XAxis dataKey="expiry" tick={{ fontSize: 11, fill: '#a1a7b3' }} tickLine={false} axisLine={{ stroke: 'rgba(255,255,255,0.12)' }} tickMargin={8} minTickGap={16} />
+                <YAxis tick={{ fontSize: 11, fill: '#a1a7b3' }} tickLine={false} axisLine={false} tickMargin={6} tickFormatter={(v: number) => `${(v * 100).toFixed(0)}%`} width={46} />
+                <Tooltip contentStyle={CHART_TOOLTIP_STYLE} formatter={(v: number) => pct(v)} />
+                <Line type="monotone" dataKey="iv" name="IV ATM" stroke="#7c5cff" strokeWidth={2} dot={{ r: 3 }} isAnimationActive={false} />
+              </LineChart>
+            </ResponsiveContainer>
+            <ChartLegend align="center" items={[{ name: 'IV ATM', color: '#7c5cff', shape: 'line' }]} />
+          </div>
         </div>
       ) : (
         <span className="opx-small opx-muted">{spot ? 'A estrutura a termo aparece com IV em ao menos 2 vencimentos.' : 'Informe o spot para ver a estrutura a termo.'}</span>

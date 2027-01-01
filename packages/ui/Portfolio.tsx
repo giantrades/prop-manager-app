@@ -8,7 +8,8 @@
 import { fmtMoney as fmtMoneyShared } from './currency';
 function fmtMoney(v: unknown, cur = 'R$'): string { return fmtMoneyShared(v, cur); }
 import React from 'react';
-import { ResponsiveContainer, AreaChart, Area, BarChart, Bar, Cell, XAxis, YAxis, CartesianGrid, Tooltip, Legend } from 'recharts';
+import { ResponsiveContainer, AreaChart, Area, BarChart, Bar, Cell, XAxis, YAxis, CartesianGrid, Tooltip } from 'recharts';
+import { ChartLegend, CHART_MARGIN, CHART_GRID_STROKE, CHART_TOOLTIP_STYLE, X_AXIS_PROPS, Y_AXIS_PROPS } from './chartUi';
 import AllocationPie from './AllocationPie';
 import { dividendIncomeByMonth, dividendByAsset, dividendCalendar } from '@apps/lib/db';
 import type {
@@ -234,8 +235,8 @@ export default function Portfolio({ rows = [], summary = null, dca = [], allocat
       {show('history') && history.length > 1 && (
         <div className="pf-section">
           <div className="pf-section-title">Evolução (valor vs custo{benchByAt.size > 0 ? ' vs CDI' : ''})</div>
-          <div style={{ width: '100%', height: 220 }}>
-            <ResponsiveContainer width="100%" height="100%">
+          <div className="chart-box">
+            <ResponsiveContainer width="100%" height={220}>
               <AreaChart
                 data={history.map((h) => ({
                   at: String(h.at).slice(5, 10),
@@ -243,22 +244,30 @@ export default function Portfolio({ rows = [], summary = null, dca = [], allocat
                   cost: h.cost,
                   cdi: benchByAt.get(h.at) ?? null,
                 }))}
+                margin={CHART_MARGIN}
               >
-                <CartesianGrid stroke="rgba(255,255,255,0.06)" />
-                <XAxis dataKey="at" tick={{ fontSize: 10, fill: '#a1a7b3' }} minTickGap={28} />
-                <YAxis yAxisId="left" tick={{ fontSize: 10, fill: '#a1a7b3' }} width={56} tickFormatter={(v) => (Math.abs(v) >= 1000 ? `${(v / 1000).toFixed(0)}k` : `${v}`)} />
+                <CartesianGrid stroke={CHART_GRID_STROKE} vertical={false} />
+                <XAxis dataKey="at" {...X_AXIS_PROPS} minTickGap={26} />
+                <YAxis yAxisId="left" {...Y_AXIS_PROPS} width={56} />
                 {benchByAt.size > 0 && (
-                  <YAxis yAxisId="right" orientation="right" tick={{ fontSize: 10, fill: '#e1b12c' }} width={40} domain={[95, 'auto']} />
+                  <YAxis yAxisId="right" orientation="right" tick={{ fontSize: 11, fill: '#e1b12c' }} tickLine={false} axisLine={false} width={42} domain={[95, 'auto']} />
                 )}
-                <Tooltip contentStyle={{ background: '#161b25', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 8 }} />
-                <Legend wrapperStyle={{ fontSize: 11, color: '#a1a7b3' }} />
-                <Area yAxisId="left" type="monotone" dataKey="value" name="Valor" stroke="#2ecc71" fill="rgba(46,204,113,0.15)" strokeWidth={2} />
-                <Area yAxisId="left" type="monotone" dataKey="cost" name="Custo" stroke="#7c5cff" fill="transparent" strokeWidth={2} strokeDasharray="5 4" />
+                <Tooltip contentStyle={CHART_TOOLTIP_STYLE} formatter={(v) => fmtMoney(v, currency)} />
+                <Area yAxisId="left" type="monotone" dataKey="value" name="Valor" stroke="#2ecc71" fill="rgba(46,204,113,0.15)" strokeWidth={2} dot={false} />
+                <Area yAxisId="left" type="monotone" dataKey="cost" name="Custo" stroke="#7c5cff" fill="transparent" strokeWidth={2} strokeDasharray="5 4" dot={false} />
                 {benchByAt.size > 0 && (
-                  <Area yAxisId="right" type="monotone" dataKey="cdi" name="CDI (base 100)" stroke="#e1b12c" fill="transparent" strokeWidth={2} strokeDasharray="2 3" connectNulls />
+                  <Area yAxisId="right" type="monotone" dataKey="cdi" name="CDI (base 100)" stroke="#e1b12c" fill="transparent" strokeWidth={2} strokeDasharray="2 3" connectNulls dot={false} />
                 )}
               </AreaChart>
             </ResponsiveContainer>
+            <ChartLegend
+              align="center"
+              items={[
+                { name: 'Valor', color: '#2ecc71', shape: 'line' },
+                { name: 'Custo', color: '#7c5cff', shape: 'line' },
+                ...(benchByAt.size > 0 ? [{ name: 'CDI (base 100)', color: '#e1b12c', shape: 'line' as const }] : []),
+              ]}
+            />
           </div>
         </div>
       )}
@@ -362,15 +371,18 @@ export default function Portfolio({ rows = [], summary = null, dca = [], allocat
             <div className="pf-div-stat"><span className="pf-stat-label">Ativos pagadores</span><span className="pf-stat-value">{divByAsset.length}</span></div>
           </div>
           {divMonthly.length > 1 && (
-            <ResponsiveContainer width="100%" height={140}>
-              <BarChart data={divMonthly.slice(-12).map((m) => ({ ym: m.ym.slice(5, 7) + '/' + m.ym.slice(2, 4), amount: m.amount }))} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-                <CartesianGrid stroke="rgba(255,255,255,0.06)" />
-                <XAxis dataKey="ym" tick={{ fontSize: 10, fill: '#a1a7b3' }} />
-                <YAxis tick={{ fontSize: 10, fill: '#a1a7b3' }} width={48} tickFormatter={(v) => (Math.abs(v) >= 1000 ? `${(v / 1000).toFixed(0)}k` : `${v}`)} />
-                <Tooltip contentStyle={{ background: '#161b25', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 10, fontSize: 12 }} formatter={(v) => fmtMoney(v, currency)} />
-                <Bar dataKey="amount" name="Proventos" fill="#2ecc71" radius={[4, 4, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
+            <div className="chart-box">
+              <ResponsiveContainer width="100%" height={170}>
+                <BarChart data={divMonthly.slice(-12).map((m) => ({ ym: m.ym.slice(5, 7) + '/' + m.ym.slice(2, 4), amount: m.amount }))} margin={CHART_MARGIN}>
+                  <CartesianGrid stroke={CHART_GRID_STROKE} vertical={false} />
+                  <XAxis dataKey="ym" {...X_AXIS_PROPS} />
+                  <YAxis {...Y_AXIS_PROPS} width={52} />
+                  <Tooltip contentStyle={CHART_TOOLTIP_STYLE} formatter={(v) => fmtMoney(v, currency)} />
+                  <Bar dataKey="amount" name="Proventos" fill="#2ecc71" radius={[4, 4, 0, 0]} maxBarSize={38} />
+                </BarChart>
+              </ResponsiveContainer>
+              <ChartLegend align="center" items={[{ name: 'Proventos', color: '#2ecc71', shape: 'bar' }]} />
+            </div>
           )}
           <div className="pf-div-assets">
             {divByAsset.slice(0, 6).map((a) => {

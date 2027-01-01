@@ -5,8 +5,9 @@
 import { fmtMoney } from './currency';
 import React, { useState } from 'react';
 import {
-  ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Cell, Legend,
+  ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Cell,
 } from 'recharts';
+import { ChartLegend, CHART_MARGIN, CHART_GRID_STROKE, CHART_TOOLTIP_STYLE, X_AXIS_PROPS, Y_AXIS_PROPS } from './chartUi';
 
 
 /**
@@ -81,35 +82,47 @@ export default function FirmPnl({ rows = [], byAccount = {}, history = null, cur
       {history && history.months.length > 1 && history.firms.length > 0 && (
         <div className="fp-section">
           <div className="fp-section-title">Lucro por firm por mês</div>
-          <div style={{ width: '100%', height: 220 }}>
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={history.rows.map((r) => ({ ...r, ym: String(r.ym).slice(5, 7) + '/' + String(r.ym).slice(2, 4) }))}>
-                <CartesianGrid stroke="rgba(255,255,255,0.06)" />
-                <XAxis dataKey="ym" tick={{ fontSize: 10, fill: '#a1a7b3' }} />
-                <YAxis tick={{ fontSize: 10, fill: '#a1a7b3' }} width={56} tickFormatter={(v) => (Math.abs(v) >= 1000 ? `${(v / 1000).toFixed(0)}k` : `${v}`)} />
-                <Tooltip contentStyle={{ background: '#161b25', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 8 }} formatter={(v) => fmtMoney(v, currency)} />
-                <Legend wrapperStyle={{ fontSize: 11, color: '#a1a7b3' }} />
+          <div className="chart-box">
+            <ResponsiveContainer width="100%" height={220}>
+              <BarChart data={history.rows.map((r) => ({ ...r, ym: String(r.ym).slice(5, 7) + '/' + String(r.ym).slice(2, 4) }))} margin={CHART_MARGIN}>
+                <CartesianGrid stroke={CHART_GRID_STROKE} vertical={false} />
+                <XAxis dataKey="ym" {...X_AXIS_PROPS} />
+                <YAxis {...Y_AXIS_PROPS} width={56} />
+                <Tooltip contentStyle={CHART_TOOLTIP_STYLE} formatter={(v) => fmtMoney(v, currency)} />
                 {history.firms.map((f, i) => (
-                  <Bar key={f} dataKey={f} fill={colorById[f] || FIRM_COLORS[i % FIRM_COLORS.length]} radius={[3, 3, 0, 0]} />
+                  <Bar key={f} dataKey={f} name={f} fill={colorById[f] || FIRM_COLORS[i % FIRM_COLORS.length]} radius={[3, 3, 0, 0]} maxBarSize={28} />
                 ))}
               </BarChart>
             </ResponsiveContainer>
+            <ChartLegend
+              align="center"
+              items={history.firms.map((f, i) => ({ name: f, color: colorById[f] || FIRM_COLORS[i % FIRM_COLORS.length], shape: 'bar' }))}
+            />
           </div>
         </div>
       )}
       {ranked.length > 1 && (
         <div className="fp-section">
           <div className="fp-section-title">Comparador — lucro por firm</div>
-          <div style={{ width: '100%', height: 200 }}>
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={ranked.map((r) => ({ name: r.firmName || r.firmId, profit: r.profit }))}>
-                <CartesianGrid stroke="rgba(255,255,255,0.06)" />
-                <XAxis dataKey="name" tick={{ fontSize: 10, fill: '#a1a7b3' }} interval={0} angle={-12} height={44} />
-                <YAxis tick={{ fontSize: 10, fill: '#a1a7b3' }} width={56} tickFormatter={(v) => (Math.abs(v) >= 1000 ? `${(v / 1000).toFixed(0)}k` : `${v}`)} />
-                <Tooltip contentStyle={{ background: '#161b25', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 8 }} formatter={(v) => fmtMoney(v, currency)} />
-                <Bar dataKey="profit" radius={[4, 4, 0, 0]}>
+          <div className="chart-box">
+            <ResponsiveContainer width="100%" height={220}>
+              <BarChart data={ranked.map((r) => ({ name: r.firmName || r.firmId, profit: r.profit }))} margin={{ top: 8, right: 14, left: 0, bottom: 8 }}>
+                <CartesianGrid stroke={CHART_GRID_STROKE} vertical={false} />
+                <XAxis
+                  dataKey="name"
+                  tick={{ fontSize: 11, fill: '#a1a7b3' }}
+                  tickLine={false}
+                  axisLine={{ stroke: 'rgba(255,255,255,0.12)' }}
+                  interval={0}
+                  angle={-18}
+                  textAnchor="end"
+                  height={54}
+                />
+                <YAxis {...Y_AXIS_PROPS} width={56} />
+                <Tooltip contentStyle={CHART_TOOLTIP_STYLE} formatter={(v) => fmtMoney(v, currency)} />
+                <Bar dataKey="profit" name="Lucro" radius={[4, 4, 0, 0]} maxBarSize={46}>
                   {ranked.map((r) => (
-                    <Cell key={r.firmId} fill={colorById[r.firmId] || (r.profit >= 0 ? 'var(--green,#2ecc71)' : 'var(--red,#e74c3c)')} />
+                    <Cell key={r.firmId} fill={colorById[r.firmId] || (r.profit >= 0 ? '#2ecc71' : '#e74c3c')} />
                   ))}
                 </Bar>
               </BarChart>

@@ -2,6 +2,7 @@
 // Investimentos e no Portfolio. Sem cálculo financeiro: só soma/percentual de exibição.
 import React from 'react';
 import { ResponsiveContainer, PieChart, Pie, Cell, Tooltip } from 'recharts';
+import { CHART_TOOLTIP_STYLE } from './chartUi';
 import { fmtMoney } from './currency';
 
 const PALETTE = ['#7c5cff', '#2ecc71', '#3498db', '#e1b12c', '#f7931a', '#e74c3c', '#a855f7', '#22d3ee', '#f59e0b'];
@@ -53,7 +54,7 @@ export default function AllocationPie({ title = null, data = [], currency = 'USD
                 {items.map((d, i) => <Cell key={d.label} fill={d.color || PALETTE[i % PALETTE.length]} />)}
               </Pie>
               <Tooltip
-                contentStyle={{ background: '#161b25', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 10, fontSize: 12 }}
+                contentStyle={CHART_TOOLTIP_STYLE}
                 formatter={(v) => fmtMoney(v, currency)}
               />
             </PieChart>

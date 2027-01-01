@@ -5,7 +5,10 @@ import { fmtMoney as fmtMoneyShared } from '@apps/ui/currency';
 function fmtMoney(v, cur = 'R$') { return fmtMoneyShared(v, cur); }
 import React, { useMemo } from 'react';
 import { NavLink } from 'react-router-dom';
-import { ResponsiveContainer, BarChart, Bar, LineChart as RLineChart, Line, Legend, Treemap, Cell, XAxis, YAxis, CartesianGrid, Tooltip } from 'recharts';
+import { ResponsiveContainer, BarChart, Bar, LineChart as RLineChart, Line, Treemap, Cell, XAxis, YAxis, CartesianGrid, Tooltip } from 'recharts';
+import {
+  ChartLegend, CHART_MARGIN, CHART_GRID_STROKE, CHART_TOOLTIP_STYLE, X_AXIS_PROPS, Y_AXIS_PROPS, fmtMonthYearTick,
+} from '@apps/ui/chartUi';
 import ModuleTabsWithPeriod from '../../ModuleTabsWithPeriod';
 import useEngineData from '../../useEngineData';
 import NetWorth from '@apps/ui/NetWorth';
@@ -244,16 +247,19 @@ export default function InvestmentsDashboardPage() {
                   <div className="dash-section">
                     <div className="dash-title"><span><CalendarDays size={14} /> Payouts por mês</span><NavLink className="dash-link" to="/payouts">payouts →</NavLink></div>
                     {payoutSeries.length > 1 ? (
-                      <ResponsiveContainer width="100%" height={220}>
-                        <BarChart data={payoutSeries} margin={{ top: 10, right: 12, left: 4, bottom: 4 }} onClick={(st) => { if (st?.activeLabel) openPayoutMonth(st.activeLabel); }}>
-                          <CartesianGrid stroke="rgba(255,255,255,0.06)" />
-                          <XAxis dataKey="ym" tick={{ fontSize: 10, fill: '#a1a7b3' }} />
-                          <YAxis tick={{ fontSize: 10, fill: '#a1a7b3' }} width={56} tickFormatter={(v) => (Math.abs(v) >= 1000 ? `${(v / 1000).toFixed(0)}k` : `${v}`)} />
-                          <Tooltip contentStyle={{ background: '#161b25', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 10, fontSize: 12 }} formatter={(v) => fmtMoney(v, 'USD')} />
-                          <Bar dataKey="payout" name="Payouts" fill="#10b981" radius={[4, 4, 0, 0]} />
-                        </BarChart>
-                      </ResponsiveContainer>
-                    ) : <div className="muted">Sem payouts ainda.</div>}
+                      <div className="chart-box">
+                        <ResponsiveContainer width="100%" height={210}>
+                          <BarChart data={payoutSeries} margin={CHART_MARGIN} onClick={(st) => { if (st?.activeLabel) openPayoutMonth(st.activeLabel); }}>
+                            <CartesianGrid stroke={CHART_GRID_STROKE} vertical={false} />
+                            <XAxis dataKey="ym" {...X_AXIS_PROPS} />
+                            <YAxis {...Y_AXIS_PROPS} width={56} />
+                            <Tooltip contentStyle={CHART_TOOLTIP_STYLE} formatter={(v) => fmtMoney(v, 'USD')} />
+                            <Bar dataKey="payout" name="Payouts" fill="#10b981" radius={[4, 4, 0, 0]} maxBarSize={46} />
+                          </BarChart>
+                        </ResponsiveContainer>
+                        <ChartLegend align="center" items={[{ name: 'Payouts (líquido)', color: '#10b981', shape: 'bar' }]} />
+                      </div>
+                    ) : <div className="chart-empty">Sem payouts no período.</div>}
                   </div>
                 ),
               },
@@ -266,16 +272,19 @@ export default function InvestmentsDashboardPage() {
                     <div className="card accent4"><h3>Próximos</h3><div className="stat">{data.announced?.length ?? 0}</div><div className="muted">anunciados</div></div>
                   </div>
                   {dividend.monthly.length > 1 ? (
-                    <ResponsiveContainer width="100%" height={180}>
-                      <BarChart data={dividend.monthly} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-                        <CartesianGrid stroke="rgba(255,255,255,0.06)" />
-                        <XAxis dataKey="ym" tick={{ fontSize: 10, fill: '#a1a7b3' }} />
-                        <YAxis tick={{ fontSize: 10, fill: '#a1a7b3' }} width={48} tickFormatter={(v) => (Math.abs(v) >= 1000 ? `${(v / 1000).toFixed(0)}k` : v)} />
-                        <Tooltip contentStyle={{ background: '#161b25', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 10, fontSize: 12 }} formatter={(v) => fmtMoney(v, 'USD')} />
-                        <Bar dataKey="amount" name="Proventos" fill="#2ecc71" radius={[4, 4, 0, 0]} />
-                      </BarChart>
-                    </ResponsiveContainer>
-                  ) : <div className="muted">Sem histórico suficiente de proventos.</div>}
+                    <div className="chart-box">
+                      <ResponsiveContainer width="100%" height={180}>
+                        <BarChart data={dividend.monthly} margin={CHART_MARGIN}>
+                          <CartesianGrid stroke={CHART_GRID_STROKE} vertical={false} />
+                          <XAxis dataKey="ym" {...X_AXIS_PROPS} />
+                          <YAxis {...Y_AXIS_PROPS} width={52} />
+                          <Tooltip contentStyle={CHART_TOOLTIP_STYLE} formatter={(v) => fmtMoney(v, 'USD')} />
+                          <Bar dataKey="amount" name="Proventos" fill="#2ecc71" radius={[4, 4, 0, 0]} maxBarSize={42} />
+                        </BarChart>
+                      </ResponsiveContainer>
+                      <ChartLegend align="center" items={[{ name: 'Proventos', color: '#2ecc71', shape: 'bar' }]} />
+                    </div>
+                  ) : <div className="chart-empty">Sem histórico suficiente de proventos.</div>}
                   {dividend.byAsset.length > 0 && (
                     <div style={{ marginTop: 10 }}>
                       {dividend.byAsset.slice(0, 4).map((a) => (
@@ -298,19 +307,34 @@ export default function InvestmentsDashboardPage() {
               { id: 'relative', node: (
                 <div className="dash-section">
                   <div className="dash-title"><span><LineChart size={14} /> Performance relativa (base 100)</span></div>
-                  {(data.relative ?? []).length < 2 ? <div className="muted">Histórico insuficiente (precisa de snapshots + CDI).</div> : (
-                    <ResponsiveContainer width="100%" height={220}>
-                      <RLineChart data={data.relative} margin={{ top: 10, right: 12, left: 4, bottom: 4 }}>
-                        <CartesianGrid stroke="rgba(255,255,255,0.06)" />
-                        <XAxis dataKey="at" tick={{ fontSize: 10, fill: '#a1a7b3' }} />
-                        <YAxis tick={{ fontSize: 10, fill: '#a1a7b3' }} width={44} />
-                        <Tooltip contentStyle={{ background: '#161b25', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 10, fontSize: 12 }} formatter={(v) => Number(v).toFixed(1)} />
-                        <Legend wrapperStyle={{ fontSize: 11 }} />
-                        <Line type="monotone" dataKey="portfolio" name="Portfólio" stroke="#7c5cff" dot={false} strokeWidth={2} />
-                        <Line type="monotone" dataKey="cdi" name="CDI" stroke="#3498db" dot={false} strokeWidth={2} />
-                      </RLineChart>
-                    </ResponsiveContainer>
-                  )}
+                  {(data.relative ?? []).length < 2 ? <div className="chart-empty">Histórico insuficiente (precisa de snapshots + CDI).</div> : (() => {
+                    const vals = data.relative.flatMap((r) => [Number(r.portfolio), Number(r.cdi)]).filter(Number.isFinite);
+                    const min = vals.length ? Math.min(...vals) : 90;
+                    const max = vals.length ? Math.max(...vals) : 110;
+                    const pad = Math.max(2, (max - min) * 0.08);
+                    const domain = [Math.floor(min - pad), Math.ceil(max + pad)];
+                    return (
+                      <div className="chart-box">
+                        <ResponsiveContainer width="100%" height={220}>
+                          <RLineChart data={data.relative} margin={CHART_MARGIN}>
+                            <CartesianGrid stroke={CHART_GRID_STROKE} vertical={false} />
+                            <XAxis dataKey="at" {...X_AXIS_PROPS} tickFormatter={fmtMonthYearTick} />
+                            <YAxis {...Y_AXIS_PROPS} width={46} domain={domain} />
+                            <Tooltip contentStyle={CHART_TOOLTIP_STYLE} formatter={(v) => Number(v).toFixed(1)} />
+                            <Line type="monotone" dataKey="portfolio" name="Portfólio" stroke="#7c5cff" dot={false} activeDot={{ r: 3 }} strokeWidth={2} />
+                            <Line type="monotone" dataKey="cdi" name="CDI" stroke="#3498db" dot={false} activeDot={{ r: 3 }} strokeWidth={2} />
+                          </RLineChart>
+                        </ResponsiveContainer>
+                        <ChartLegend
+                          align="center"
+                          items={[
+                            { name: 'Portfólio', color: '#7c5cff', shape: 'line' },
+                            { name: 'CDI', color: '#3498db', shape: 'line' },
+                          ]}
+                        />
+                      </div>
+                    );
+                  })()}
                 </div>
               ) },
               { id: 'treemap', node: (

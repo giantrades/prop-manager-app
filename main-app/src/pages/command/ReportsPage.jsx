@@ -11,8 +11,11 @@ import { monthlySeries, computeFreeCash, computeFreeCashPeriod, inPeriod, tradeN
 import { usePeriod } from '@apps/state';
 import { DashSkeleton, ActionableError } from '@apps/ui/DataState';
 import {
-  ResponsiveContainer, BarChart, Bar, Line, AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, Legend,
+  ResponsiveContainer, ComposedChart, Bar, Line, AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip,
 } from 'recharts';
+import {
+  ChartLegend, CHART_MARGIN, CHART_GRID_STROKE, CHART_TOOLTIP_STYLE, X_AXIS_PROPS, Y_AXIS_PROPS, fmtMonthYearTick,
+} from '@apps/ui/chartUi';
 
 export default function ReportsPage() {
   const finance = useFinance();
@@ -77,6 +80,7 @@ export default function ReportsPage() {
   const [exporting, setExporting] = useState(false);
 
   const months = data?.series ?? [];
+const hasFlowData = months.some((m) => Math.abs(Number(m.income) || 0) > 0 || Math.abs(Number(m.expenses) || 0) > 0);
 
   const handleExportCSV = useCallback(() => {
     if (!data) return;
@@ -195,40 +199,55 @@ export default function ReportsPage() {
           <div className="rp-widgets">
             <div className="dash-section">
               <div className="dash-title"><span><Activity size={14} /> Entradas × Gastos (12 meses)</span></div>
-              <ResponsiveContainer width="100%" height={240}>
-                <BarChart data={months} margin={{ top: 10, right: 12, left: 4, bottom: 4 }}>
-                  <CartesianGrid stroke="rgba(255,255,255,0.06)" />
-                  <XAxis dataKey="ym" tick={{ fontSize: 10, fill: '#a1a7b3' }} tickFormatter={(v) => String(v).slice(5, 7) + '/' + String(v).slice(2, 4)} />
-                  <YAxis tick={{ fontSize: 10, fill: '#a1a7b3' }} width={56} tickFormatter={(v) => (Math.abs(v) >= 1000 ? `${(v / 1000).toFixed(0)}k` : `${v}`)} />
-                  <Tooltip contentStyle={{ background: '#161b25', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 10, fontSize: 12 }} formatter={(v) => fmtMoney(v, 'USD')} />
-                  <Legend wrapperStyle={{ fontSize: 11 }} />
-                  <Bar dataKey="income" name="Entradas" fill="#2ecc71" radius={[4, 4, 0, 0]} />
-                  <Bar dataKey="expenses" name="Gastos" fill="#e74c3c" radius={[4, 4, 0, 0]} />
-                  <Line type="monotone" dataKey="balance" name="Saldo" stroke="#7c5cff" strokeWidth={2} dot={false} />
-                </BarChart>
-              </ResponsiveContainer>
+              {!hasFlowData ? (
+                <div className="chart-empty">Sem entradas ou gastos nos últimos 12 meses.</div>
+              ) : (
+                <div className="chart-box">
+                  <ResponsiveContainer width="100%" height={240}>
+                    <ComposedChart data={months} margin={CHART_MARGIN}>
+                      <CartesianGrid stroke={CHART_GRID_STROKE} vertical={false} />
+                      <XAxis dataKey="ym" {...X_AXIS_PROPS} tickFormatter={fmtMonthYearTick} />
+                      <YAxis {...Y_AXIS_PROPS} width={56} />
+                      <Tooltip contentStyle={CHART_TOOLTIP_STYLE} formatter={(v) => fmtMoney(v, 'USD')} />
+                      <Bar dataKey="income" name="Entradas" fill="#2ecc71" radius={[4, 4, 0, 0]} maxBarSize={26} />
+                      <Bar dataKey="expenses" name="Gastos" fill="#e74c3c" radius={[4, 4, 0, 0]} maxBarSize={26} />
+                      <Line type="monotone" dataKey="balance" name="Saldo" stroke="#7c5cff" strokeWidth={2} dot={false} activeDot={{ r: 3 }} />
+                    </ComposedChart>
+                  </ResponsiveContainer>
+                  <ChartLegend
+                    align="center"
+                    items={[
+                      { name: 'Entradas', color: '#2ecc71', shape: 'bar' },
+                      { name: 'Gastos', color: '#e74c3c', shape: 'bar' },
+                      { name: 'Saldo', color: '#7c5cff', shape: 'line' },
+                    ]}
+                  />
+                </div>
+              )}
             </div>
 
             <div className="dash-section">
               <div className="dash-title"><span><LineChart size={14} /> Evolução do patrimônio</span></div>
-              {nwSeries.length > 1 ? (
-                <ResponsiveContainer width="100%" height={240}>
-                  <AreaChart data={nwSeries} margin={{ top: 10, right: 12, left: 4, bottom: 4 }}>
-                    <defs>
-                      <linearGradient id="rp-grad" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stopColor="#7c5cff" stopOpacity={0.5} />
-                        <stop offset="100%" stopColor="#7c5cff" stopOpacity={0.02} />
-                      </linearGradient>
-                    </defs>
-                    <CartesianGrid stroke="rgba(255,255,255,0.06)" />
-                    <XAxis dataKey="at" tick={{ fontSize: 10, fill: '#a1a7b3' }} minTickGap={28} />
-                    <YAxis tick={{ fontSize: 10, fill: '#a1a7b3' }} width={56} tickFormatter={(v) => (Math.abs(v) >= 1000 ? `${(v / 1000).toFixed(0)}k` : `${v}`)} />
-                    <Tooltip contentStyle={{ background: '#161b25', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 10, fontSize: 12 }} formatter={(v) => fmtMoney(v, 'USD')} />
-                    <Area type="monotone" dataKey="valor" stroke="#7c5cff" strokeWidth={2} fill="url(#rp-grad)" />
-                  </AreaChart>
-                </ResponsiveContainer>
+              {nwSeries.length > 1 && nwSeries.some((p) => Math.abs(Number(p.valor) || 0) > 0) ? (
+                <div className="chart-box">
+                  <ResponsiveContainer width="100%" height={240}>
+                    <AreaChart data={nwSeries} margin={CHART_MARGIN}>
+                      <defs>
+                        <linearGradient id="rp-grad" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="0%" stopColor="#7c5cff" stopOpacity={0.5} />
+                          <stop offset="100%" stopColor="#7c5cff" stopOpacity={0.02} />
+                        </linearGradient>
+                      </defs>
+                      <CartesianGrid stroke={CHART_GRID_STROKE} vertical={false} />
+                      <XAxis dataKey="at" {...X_AXIS_PROPS} tickFormatter={fmtMonthYearTick} minTickGap={26} />
+                      <YAxis {...Y_AXIS_PROPS} width={56} />
+                      <Tooltip contentStyle={CHART_TOOLTIP_STYLE} formatter={(v) => fmtMoney(v, 'USD')} />
+                      <Area type="monotone" dataKey="valor" name="Patrimônio" stroke="#7c5cff" strokeWidth={2} fill="url(#rp-grad)" dot={false} activeDot={{ r: 3 }} />
+                    </AreaChart>
+                  </ResponsiveContainer>
+                </div>
               ) : (
-                <div className="muted">Sem histórico de patrimônio ainda.</div>
+                <div className="chart-empty">Sem histórico de patrimônio ainda.</div>
               )}
             </div>
 

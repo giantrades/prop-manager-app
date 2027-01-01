@@ -10,6 +10,7 @@ import { fmtMoney as fmtMoneyShared } from './currency';
 function fmtMoney(v: number, cur: string = 'R$'): string { return fmtMoneyShared(v, cur); }
 import React from 'react';
 import { ResponsiveContainer, AreaChart, Area, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts';
+import { CHART_MARGIN, CHART_GRID_STROKE, CHART_TOOLTIP_STYLE, X_AXIS_PROPS, Y_AXIS_PROPS, fmtDayMonthTick } from './chartUi';
 
 interface NetWorthComponents {
   cash: number;
@@ -116,14 +117,14 @@ export default function NetWorth({ netWorth = null, snapshots = [], currency = '
       {snapshots.length > 0 && (
         <div className="nw-section">
           <div className="nw-section-title">Evolução (snapshots)</div>
-          <div className="nw-chart">
+          <div className="nw-chart chart-box">
             <ResponsiveContainer width="100%" height={180}>
-              <AreaChart data={snapshots.map((s) => ({ ...s, label: s.snapshotAt.slice(0, 10) }))} margin={{ top: 8, right: 8, bottom: 4, left: 8 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" />
-                <XAxis dataKey="label" tick={{ fill: '#a1a7b3', fontSize: 10 }} stroke="rgba(255,255,255,0.1)" />
-                <YAxis tick={{ fill: '#a1a7b3', fontSize: 10 }} stroke="rgba(255,255,255,0.1)" width={54} />
-                <Tooltip contentStyle={{ background: '#161b25', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 8 }} labelStyle={{ color: '#a1a7b3' }} />
-                <Area type="monotone" dataKey="netWorth" stroke="var(--brand, #7c5cff)" fill="rgba(124,92,255,0.15)" strokeWidth={2} />
+              <AreaChart data={snapshots.map((s) => ({ ...s, label: s.snapshotAt.slice(0, 10) }))} margin={CHART_MARGIN}>
+                <CartesianGrid stroke={CHART_GRID_STROKE} vertical={false} />
+                <XAxis dataKey="label" {...X_AXIS_PROPS} tickFormatter={fmtDayMonthTick} minTickGap={24} />
+                <YAxis {...Y_AXIS_PROPS} width={56} />
+                <Tooltip contentStyle={CHART_TOOLTIP_STYLE} formatter={(v) => fmtMoney(Number(v), currency)} />
+                <Area type="monotone" dataKey="netWorth" name="Patrimônio" stroke="#7c5cff" fill="rgba(124,92,255,0.15)" strokeWidth={2} dot={false} />
               </AreaChart>
             </ResponsiveContainer>
           </div>

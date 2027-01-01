@@ -5,6 +5,7 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { useFinance } from '@apps/state';
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip } from 'recharts';
+import { ChartLegend, CHART_MARGIN, CHART_GRID_STROKE, CHART_TOOLTIP_STYLE, X_AXIS_PROPS, Y_AXIS_PROPS } from '@apps/ui/chartUi';
 import ModuleTabs from '../../ModuleTabs';
 import usePageData from '../../usePageData';
 import Payouts from '@apps/ui/Payouts';
@@ -104,15 +105,18 @@ export default function PayoutsPage() {
       {payoutSeries.length > 1 && (
         <div className="dash-section">
           <div className="dash-title"><span>Payouts por mês</span></div>
-          <ResponsiveContainer width="100%" height={200}>
-            <BarChart data={payoutSeries} margin={{ top: 10, right: 12, left: 4, bottom: 4 }}>
-              <CartesianGrid stroke="rgba(255,255,255,0.06)" />
-              <XAxis dataKey="ym" tick={{ fontSize: 10, fill: '#a1a7b3' }} />
-              <YAxis tick={{ fontSize: 10, fill: '#a1a7b3' }} width={56} tickFormatter={(v) => (Math.abs(v) >= 1000 ? `${(v / 1000).toFixed(0)}k` : `${v}`)} />
-              <Tooltip contentStyle={{ background: '#161b25', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 10, fontSize: 12 }} formatter={(v) => fmtMoney(v, 'USD')} />
-              <Bar dataKey="payout" name="Payouts" fill="#10b981" radius={[4, 4, 0, 0]} />
-            </BarChart>
-          </ResponsiveContainer>
+          <div className="chart-box">
+            <ResponsiveContainer width="100%" height={200}>
+              <BarChart data={payoutSeries} margin={CHART_MARGIN}>
+                <CartesianGrid stroke={CHART_GRID_STROKE} vertical={false} />
+                <XAxis dataKey="ym" {...X_AXIS_PROPS} />
+                <YAxis {...Y_AXIS_PROPS} width={56} />
+                <Tooltip contentStyle={CHART_TOOLTIP_STYLE} formatter={(v) => fmtMoney(v, 'USD')} />
+                <Bar dataKey="payout" name="Payouts" fill="#10b981" radius={[4, 4, 0, 0]} maxBarSize={42} />
+              </BarChart>
+            </ResponsiveContainer>
+            <ChartLegend align="center" items={[{ name: 'Payouts (líquido)', color: '#10b981', shape: 'bar' }]} />
+          </div>
         </div>
       )}
 

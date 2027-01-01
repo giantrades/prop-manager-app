@@ -16,8 +16,8 @@ import {
   CartesianGrid,
   Tooltip,
   ReferenceLine,
-  Legend,
 } from 'recharts';
+import { ChartLegend, CHART_GRID_STROKE, CHART_TOOLTIP_STYLE } from '../chartUi';
 import {
   bsmPrice,
   summarizeOptionStrategy,
@@ -418,36 +418,48 @@ export default function OptionAnalyzer({
 
             {analysis && s ? (
               <>
-                <ResponsiveContainer width="100%" height={380}>
-                  <ComposedChart data={analysis.rows} margin={{ top: 8, right: greek === 'none' ? 12 : 4, left: 0, bottom: 0 }}>
+                {(() => {
+                  const legendItems = [
+                    ...(showExpiry ? [{ name: 'Vencimento', color: '#7c5cff', shape: 'line' as const }] : []),
+                    ...(showT0 ? [{ name: 'T+0', color: '#e7eaf0', shape: 'line' as const }] : []),
+                    ...scenarios.map((sc, k) => ({ name: `What-If ${k + 1}`, color: WI_COLORS[k], shape: 'line' as const })),
+                    ...(greek !== 'none' ? [{ name: `Grega: ${greek}`, color: '#e1b12c', shape: 'line' as const }] : []),
+                  ];
+                  return (
+                <div className="chart-box">
+                <ResponsiveContainer width="100%" height={360}>
+                  <ComposedChart data={analysis.rows} margin={{ top: 8, right: greek === 'none' ? 14 : 4, left: 0, bottom: 0 }}>
                     <defs>
                       <linearGradient id="opxPnl" x1="0" y1="0" x2="0" y2="1">
                         <stop offset="0%" style={{ stopColor: 'var(--brand)', stopOpacity: 0.4 }} />
                         <stop offset="100%" style={{ stopColor: 'var(--brand)', stopOpacity: 0 }} />
                       </linearGradient>
                     </defs>
-                    <CartesianGrid strokeDasharray="3 3" stroke="var(--soft)" />
-                    <XAxis dataKey="S" type="number" domain={['dataMin', 'dataMax']} tick={{ fontSize: 11 }} stroke="var(--muted)" tickFormatter={(v: number) => v.toFixed(0)} />
-                    <YAxis yAxisId="pnl" tick={{ fontSize: 11 }} stroke="var(--muted)" tickFormatter={(v: number) => v.toFixed(0)} width={52} />
-                    {greek !== 'none' && <YAxis yAxisId="g" orientation="right" tick={{ fontSize: 11 }} stroke="var(--yellow)" tickFormatter={(v: number) => v.toFixed(2)} width={48} />}
+                    <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID_STROKE} vertical={false} />
+                    <XAxis dataKey="S" type="number" domain={['dataMin', 'dataMax']} tick={{ fontSize: 11, fill: '#a1a7b3' }} tickLine={false} axisLine={{ stroke: 'rgba(255,255,255,0.12)' }} tickMargin={8} tickFormatter={(v: number) => v.toFixed(0)} />
+                    <YAxis yAxisId="pnl" tick={{ fontSize: 11, fill: '#a1a7b3' }} tickLine={false} axisLine={false} tickMargin={6} tickFormatter={(v: number) => v.toFixed(0)} width={52} />
+                    {greek !== 'none' && <YAxis yAxisId="g" orientation="right" tick={{ fontSize: 11, fill: '#e1b12c' }} tickLine={false} axisLine={false} tickMargin={6} tickFormatter={(v: number) => v.toFixed(2)} width={48} />}
                     <Tooltip
-                      contentStyle={{ background: 'var(--panel)', border: '1px solid var(--soft)', borderRadius: 10, fontSize: 12 }}
+                      contentStyle={CHART_TOOLTIP_STYLE}
                       formatter={(v: number, name: string) => [name.startsWith('Grega') ? Number(v).toFixed(4) : money(Number(v)), name]}
                       labelFormatter={(v: number) => `Subjacente ${Number(v).toFixed(2)}`}
                     />
-                    <Legend wrapperStyle={{ fontSize: 11 }} />
                     <ReferenceLine yAxisId="pnl" y={0} stroke="var(--muted)" />
-                    <ReferenceLine yAxisId="pnl" x={effSpot} stroke="var(--blue)" strokeDasharray="4 4" label={{ value: 'spot', fontSize: 10, fill: 'var(--blue)' }} />
-                    {s.breakevens.map((b) => <ReferenceLine key={`be${b}`} yAxisId="pnl" x={b} stroke="var(--yellow)" strokeDasharray="2 4" />)}
-                    {[...new Set(validLegs.map((l) => l.strike))].map((k) => <ReferenceLine key={`k${k}`} yAxisId="pnl" x={k} stroke="var(--gray)" strokeDasharray="1 5" />)}
-                    {showExpiry && <Area yAxisId="pnl" type="monotone" dataKey="expiry" name="Vencimento" stroke="var(--brand)" strokeWidth={2} fill="url(#opxPnl)" isAnimationActive={false} />}
-                    {showT0 && <Line yAxisId="pnl" type="monotone" dataKey="t0" name="T+0" stroke="var(--text)" strokeWidth={2} dot={false} isAnimationActive={false} />}
+                    <ReferenceLine yAxisId="pnl" x={effSpot} stroke="#3498db" strokeDasharray="4 4" label={{ value: 'spot', fontSize: 10, fill: '#3498db' }} />
+                    {s.breakevens.map((b) => <ReferenceLine key={`be${b}`} yAxisId="pnl" x={b} stroke="#e1b12c" strokeDasharray="2 4" />)}
+                    {[...new Set(validLegs.map((l) => l.strike))].map((k) => <ReferenceLine key={`k${k}`} yAxisId="pnl" x={k} stroke="#8b94a5" strokeDasharray="1 5" />)}
+                    {showExpiry && <Area yAxisId="pnl" type="monotone" dataKey="expiry" name="Vencimento" stroke="#7c5cff" strokeWidth={2} fill="url(#opxPnl)" isAnimationActive={false} />}
+                    {showT0 && <Line yAxisId="pnl" type="monotone" dataKey="t0" name="T+0" stroke="#e7eaf0" strokeWidth={2} dot={false} isAnimationActive={false} />}
                     {scenarios.map((sc, k) => (
                       <Line key={sc.id} yAxisId="pnl" type="monotone" dataKey={`wi${k}`} name={`What-If ${k + 1} (${sc.volPts >= 0 ? '+' : ''}${sc.volPts} vol, +${sc.days}d)`} stroke={WI_COLORS[k]} strokeWidth={2} strokeDasharray="6 4" dot={false} isAnimationActive={false} />
                     ))}
-                    {greek !== 'none' && <Line yAxisId="g" type="monotone" dataKey="greek" name={`Grega: ${greek}`} stroke="var(--yellow)" strokeWidth={1.5} strokeDasharray="2 2" dot={false} isAnimationActive={false} />}
+                    {greek !== 'none' && <Line yAxisId="g" type="monotone" dataKey="greek" name={`Grega: ${greek}`} stroke="#e1b12c" strokeWidth={1.5} strokeDasharray="2 2" dot={false} isAnimationActive={false} />}
                   </ComposedChart>
                 </ResponsiveContainer>
+                <ChartLegend align="center" items={legendItems} />
+                </div>
+                  );
+                })()}
 
                 <div className="opxa-greeks" aria-label="Gregas líquidas da estratégia">
                   <Gk label="Δ" value={s.greeks.delta.toFixed(2)} />

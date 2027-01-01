@@ -5,6 +5,7 @@
 // Fonte: DOCS/10_MODULES/options/00-spec.md (integração F4 — renda).
 import React, { useEffect, useMemo, useState } from 'react';
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid, ReferenceLine, Cell } from 'recharts';
+import { ChartLegend, CHART_MARGIN, CHART_GRID_STROKE, CHART_TOOLTIP_STYLE, X_AXIS_PROPS, Y_AXIS_PROPS } from '../chartUi';
 import { useFinance } from '@apps/state';
 import { groupOptionLegs, optionIncomeByMonth, optionCoverage } from '@apps/lib/db';
 import type { OptionLeg, Position } from '@apps/lib/db';
@@ -76,20 +77,29 @@ export default function OptionIncome({ height = 180 }: { height?: number }) {
       </div>
 
       {monthly.length >= 1 && (
-        <ResponsiveContainer width="100%" height={height}>
-          <BarChart data={monthly} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-            <CartesianGrid stroke="var(--soft)" />
-            <XAxis dataKey="ym" tick={{ fontSize: 10, fill: 'var(--muted)' }} />
-            <YAxis tick={{ fontSize: 10, fill: 'var(--muted)' }} width={48} tickFormatter={(v) => (Math.abs(v) >= 1000 ? `${(v / 1000).toFixed(0)}k` : `${v}`)} />
-            <Tooltip contentStyle={{ background: 'var(--panel)', border: '1px solid var(--soft)', borderRadius: 10, fontSize: 12 }} formatter={(v) => fmtMoney(v, 'USD')} />
-            <ReferenceLine y={0} stroke="var(--muted)" />
-            <Bar dataKey="premium" name="Prêmio realizado">
-              {monthly.map((m) => (
-                <Cell key={m.ym} fill={m.premium >= 0 ? 'var(--green)' : 'var(--red)'} />
-              ))}
-            </Bar>
-          </BarChart>
-        </ResponsiveContainer>
+        <div className="chart-box">
+          <ResponsiveContainer width="100%" height={height}>
+            <BarChart data={monthly} margin={CHART_MARGIN}>
+              <CartesianGrid stroke={CHART_GRID_STROKE} vertical={false} />
+              <XAxis dataKey="ym" {...X_AXIS_PROPS} />
+              <YAxis {...Y_AXIS_PROPS} width={48} />
+              <Tooltip contentStyle={CHART_TOOLTIP_STYLE} formatter={(v) => fmtMoney(v, 'USD')} />
+              <ReferenceLine y={0} stroke="rgba(255,255,255,0.2)" />
+              <Bar dataKey="premium" name="Prêmio realizado" maxBarSize={38}>
+                {monthly.map((m) => (
+                  <Cell key={m.ym} fill={m.premium >= 0 ? '#2ecc71' : '#e74c3c'} />
+                ))}
+              </Bar>
+            </BarChart>
+          </ResponsiveContainer>
+          <ChartLegend
+            align="center"
+            items={[
+              { name: 'Prêmio positivo', color: '#2ecc71', shape: 'bar' },
+              { name: 'Prêmio negativo', color: '#e74c3c', shape: 'bar' },
+            ]}
+          />
+        </div>
       )}
     </div>
   );

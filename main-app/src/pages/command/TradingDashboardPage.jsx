@@ -6,6 +6,9 @@ import { useSearchParams } from 'react-router-dom';
 import {
   ResponsiveContainer, AreaChart, Area, BarChart, Bar, LineChart, Line, Cell, XAxis, YAxis, CartesianGrid, Tooltip, ReferenceDot, ReferenceLine,
 } from 'recharts';
+import {
+  CHART_MARGIN, CHART_GRID_STROKE, CHART_TOOLTIP_STYLE, X_AXIS_PROPS, Y_AXIS_PROPS, fmtMonthYearTick,
+} from '@apps/ui/chartUi';
 import ModuleTabsWithPeriod from '../../ModuleTabsWithPeriod';
 import useEngineData from '../../useEngineData';
 import { fmtMoney } from '@apps/ui/currency';
@@ -329,24 +332,26 @@ export default function TradingDashboardPage() {
             <span className="td-chart-title">PnL acumulado</span>
             <span className="td-chart-legend"><span className="td-dot" style={{ background: '#10b981' }} /> ponto de payout/withdrawal</span>
           </div>
-          <ResponsiveContainer width="100%" height={250}>
-            <AreaChart data={series} margin={{ top: 12, right: 14, left: 4, bottom: 4 }}>
-              <defs>
-                <linearGradient id="td-grad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#7c5cff" stopOpacity={0.5} />
-                  <stop offset="100%" stopColor="#7c5cff" stopOpacity={0.02} />
-                </linearGradient>
-              </defs>
-              <CartesianGrid stroke="rgba(255,255,255,0.06)" />
-              <XAxis dataKey="ym" tick={{ fontSize: 10, fill: '#a1a7b3' }} />
-              <YAxis tick={{ fontSize: 10, fill: '#a1a7b3' }} width={56} tickFormatter={(v) => (Math.abs(v) >= 1000 ? `${(v / 1000).toFixed(0)}k` : `${v}`)} />
-              <Tooltip contentStyle={{ background: '#161b25', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 10, fontSize: 12 }} formatter={(v) => fmtMoney(v, 'USD')} />
-              <Area type="monotone" dataKey="pnl" stroke="#7c5cff" strokeWidth={2} fill="url(#td-grad)" />
-              {markers.map((m) => (
-                <ReferenceDot key={m.ym} x={m.ym} y={m.pnl} r={5} fill="#10b981" stroke="#0f1218" strokeWidth={2} />
-              ))}
-            </AreaChart>
-          </ResponsiveContainer>
+          <div className="chart-box">
+            <ResponsiveContainer width="100%" height={240}>
+              <AreaChart data={series} margin={CHART_MARGIN}>
+                <defs>
+                  <linearGradient id="td-grad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#7c5cff" stopOpacity={0.5} />
+                    <stop offset="100%" stopColor="#7c5cff" stopOpacity={0.02} />
+                  </linearGradient>
+                </defs>
+                <CartesianGrid stroke={CHART_GRID_STROKE} vertical={false} />
+                <XAxis dataKey="ym" {...X_AXIS_PROPS} tickFormatter={fmtMonthYearTick} />
+                <YAxis {...Y_AXIS_PROPS} width={56} />
+                <Tooltip contentStyle={CHART_TOOLTIP_STYLE} formatter={(v) => fmtMoney(v, 'USD')} />
+                <Area type="monotone" dataKey="pnl" stroke="#7c5cff" strokeWidth={2} fill="url(#td-grad)" dot={false} />
+                {markers.map((m) => (
+                  <ReferenceDot key={m.ym} x={m.ym} y={m.pnl} r={5} fill="#10b981" stroke="#0f1218" strokeWidth={2} />
+                ))}
+              </AreaChart>
+            </ResponsiveContainer>
+          </div>
         </div>
       )}
 
@@ -384,15 +389,15 @@ export default function TradingDashboardPage() {
                 <ResponsiveContainer width="100%" height={210}>
                   <BarChart
                     data={analytics.daily.map((d) => ({ ...d, label: d.date.slice(5) }))}
-                    margin={{ top: 8, right: 8, left: 0, bottom: 0 }}
+                    margin={CHART_MARGIN}
                     onClick={(st) => { if (st?.activeLabel) openDay(st.activeLabel); }}
                   >
-                    <CartesianGrid stroke="rgba(255,255,255,0.06)" />
-                    <XAxis dataKey="label" tick={{ fontSize: 10, fill: '#a1a7b3' }} minTickGap={24} />
-                    <YAxis tick={{ fontSize: 10, fill: '#a1a7b3' }} width={48} tickFormatter={(v) => (Math.abs(v) >= 1000 ? `${(v / 1000).toFixed(0)}k` : v)} />
-                    <Tooltip contentStyle={{ background: '#161b25', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 10, fontSize: 12 }} formatter={(v) => fmtMoney(v, 'USD')} />
+                    <CartesianGrid stroke={CHART_GRID_STROKE} vertical={false} />
+                    <XAxis dataKey="label" {...X_AXIS_PROPS} minTickGap={24} />
+                    <YAxis {...Y_AXIS_PROPS} width={52} />
+                    <Tooltip contentStyle={CHART_TOOLTIP_STYLE} formatter={(v) => fmtMoney(v, 'USD')} />
                     <ReferenceLine y={0} stroke="rgba(255,255,255,0.2)" />
-                    <Bar dataKey="pnl" name="PnL">
+                    <Bar dataKey="pnl" name="PnL" maxBarSize={34}>
                       {analytics.daily.map((d) => <Cell key={d.date} fill={d.pnl >= 0 ? '#2ecc71' : '#e74c3c'} />)}
                     </Bar>
                   </BarChart>
@@ -405,11 +410,11 @@ export default function TradingDashboardPage() {
               <div className="td-chart-title">Rolling expectancy (20 trades)</div>
               {analytics.expectancy.length < 2 ? <div className="muted">Amostra insuficiente (≥20 trades com R).</div> : (
                 <ResponsiveContainer width="100%" height={210}>
-                  <LineChart data={analytics.expectancy} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-                    <CartesianGrid stroke="rgba(255,255,255,0.06)" />
-                    <XAxis dataKey="index" tick={{ fontSize: 10, fill: '#a1a7b3' }} />
-                    <YAxis tick={{ fontSize: 10, fill: '#a1a7b3' }} width={40} />
-                    <Tooltip contentStyle={{ background: '#161b25', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 10, fontSize: 12 }} formatter={(v) => `${Number(v).toFixed(2)}R`} />
+                  <LineChart data={analytics.expectancy} margin={CHART_MARGIN}>
+                    <CartesianGrid stroke={CHART_GRID_STROKE} vertical={false} />
+                    <XAxis dataKey="index" {...X_AXIS_PROPS} />
+                    <YAxis {...Y_AXIS_PROPS} width={44} />
+                    <Tooltip contentStyle={CHART_TOOLTIP_STYLE} formatter={(v) => `${Number(v).toFixed(2)}R`} />
                     <ReferenceLine y={0} stroke="rgba(255,255,255,0.2)" />
                     <Line type="monotone" dataKey="expectancy" stroke="#7c5cff" dot={false} strokeWidth={2} />
                   </LineChart>

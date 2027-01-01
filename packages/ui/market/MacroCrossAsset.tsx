@@ -3,6 +3,7 @@
 import React, { useEffect } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip } from 'recharts';
+import { ChartLegend, CHART_MARGIN, CHART_GRID_STROKE, CHART_TOOLTIP_STYLE, X_AXIS_PROPS } from '../chartUi';
 import { changeClass, fmtPct, fmtPrice, injectMarketStyles } from './marketUi';
 import type { CrossAssetSeries } from '@apps/lib/db';
 
@@ -72,15 +73,14 @@ export default function MacroCrossAsset({
           </div>
 
           <section className="mk-group" aria-label={`${title} — desempenho normalizado`}>
-            <div style={{ width: '100%', height: 320 }}>
-              <ResponsiveContainer width="100%" height="100%">
-                <LineChart data={data.rows} margin={{ top: 8, right: 10, bottom: 0, left: -18 }}>
-                  <CartesianGrid stroke="rgba(255,255,255,0.06)" strokeDasharray="2 4" />
-                  <XAxis dataKey="date" tickFormatter={fmtDate} tick={{ fill: 'var(--muted, #a1a7b3)', fontSize: 10 }} minTickGap={28} tickLine={false} axisLine={false} />
-                  <YAxis domain={['auto', 'auto']} tick={{ fill: 'var(--muted, #a1a7b3)', fontSize: 10 }} tickLine={false} axisLine={false} width={46} />
+            <div className="chart-box">
+              <ResponsiveContainer width="100%" height={300}>
+                <LineChart data={data.rows} margin={CHART_MARGIN}>
+                  <CartesianGrid stroke={CHART_GRID_STROKE} strokeDasharray="2 4" vertical={false} />
+                  <XAxis dataKey="date" tickFormatter={fmtDate} {...X_AXIS_PROPS} minTickGap={28} />
+                  <YAxis domain={['auto', 'auto']} tick={{ fill: '#a1a7b3', fontSize: 11 }} tickLine={false} axisLine={false} tickMargin={6} width={48} />
                   <Tooltip
-                    contentStyle={{ background: 'rgba(18,20,26,0.96)', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 8, fontSize: 12 }}
-                    labelStyle={{ color: 'var(--muted, #a1a7b3)' }}
+                    contentStyle={CHART_TOOLTIP_STYLE}
                     labelFormatter={(v) => fmtDate(String(v))}
                     formatter={(value, name) => [Number(value).toFixed(2), String(name)]}
                   />
@@ -99,6 +99,10 @@ export default function MacroCrossAsset({
                   ))}
                 </LineChart>
               </ResponsiveContainer>
+              <ChartLegend
+                align="center"
+                items={data.symbols.map((s, i) => ({ name: s.label, color: PALETTE[i % PALETTE.length], shape: 'line' }))}
+              />
             </div>
           </section>
 

@@ -3,6 +3,7 @@
 // vem de `drawdownAnalysis` (motor). A UI só renderiza.
 import React, { useMemo, useState } from 'react';
 import { ResponsiveContainer, AreaChart, Area, CartesianGrid, XAxis, YAxis, Tooltip } from 'recharts';
+import { CHART_MARGIN, CHART_GRID_STROKE, CHART_TOOLTIP_STYLE, X_AXIS_PROPS, Y_AXIS_PROPS } from './chartUi';
 import { TrendingDown } from 'lucide-react';
 import { drawdownAnalysis } from '@apps/lib/db';
 import { fmtMoney } from './currency';
@@ -27,21 +28,23 @@ export default function DrawdownSection({ trades = [], initialFunding = 0, curre
 
       {analysis.underwater.length > 1 && (
         <div className="dd-chart" role="img" aria-label="Gráfico underwater de drawdown">
-          <ResponsiveContainer width="100%" height={200}>
-            <AreaChart data={analysis.underwater} margin={{ top: 10, right: 16, left: 4, bottom: 4 }}>
-              <defs>
-                <linearGradient id="dd-grad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#dc2626" stopOpacity={0.4} />
-                  <stop offset="100%" stopColor="#dc2626" stopOpacity={0.05} />
-                </linearGradient>
-              </defs>
-              <CartesianGrid stroke="rgba(255,255,255,0.06)" />
-              <XAxis dataKey="label" tick={{ fontSize: 10, fill: '#a1a7b3' }} minTickGap={24} />
-              <YAxis tick={{ fontSize: 10, fill: '#a1a7b3' }} width={48} tickFormatter={(v) => `${v}%`} />
-              <Tooltip contentStyle={{ background: '#161b25', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 10, fontSize: 12 }} formatter={(v) => `${v}%`} />
-              <Area type="monotone" dataKey="dd" stroke="#dc2626" strokeWidth={2} fill="url(#dd-grad)" />
-            </AreaChart>
-          </ResponsiveContainer>
+          <div className="chart-box">
+            <ResponsiveContainer width="100%" height={200}>
+              <AreaChart data={analysis.underwater} margin={CHART_MARGIN}>
+                <defs>
+                  <linearGradient id="dd-grad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#dc2626" stopOpacity={0.4} />
+                    <stop offset="100%" stopColor="#dc2626" stopOpacity={0.05} />
+                  </linearGradient>
+                </defs>
+                <CartesianGrid stroke={CHART_GRID_STROKE} vertical={false} />
+                <XAxis dataKey="label" {...X_AXIS_PROPS} minTickGap={24} />
+                <YAxis {...Y_AXIS_PROPS} width={48} tickFormatter={(v) => `${v}%`} />
+                <Tooltip contentStyle={CHART_TOOLTIP_STYLE} formatter={(v) => `${v}%`} />
+                <Area type="monotone" dataKey="dd" name="Drawdown" stroke="#dc2626" strokeWidth={2} fill="url(#dd-grad)" dot={false} />
+              </AreaChart>
+            </ResponsiveContainer>
+          </div>
         </div>
       )}
 

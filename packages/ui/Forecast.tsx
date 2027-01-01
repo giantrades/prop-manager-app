@@ -8,6 +8,7 @@ import { fmtMoney as fmtMoneyShared } from './currency';
 function fmtMoney(v: number | null | undefined, cur = 'R$') { return fmtMoneyShared(v, cur); }
 import React from 'react';
 import { ResponsiveContainer, AreaChart, Area, CartesianGrid, XAxis, YAxis, Tooltip } from 'recharts';
+import { CHART_MARGIN, CHART_GRID_STROKE, CHART_TOOLTIP_STYLE, X_AXIS_PROPS, Y_AXIS_PROPS } from './chartUi';
 
 
 /**
@@ -79,19 +80,17 @@ export default function Forecast({ forecast = null, safeAvailable = null, curren
 
       <div className="fc-chart" role="img" aria-label="Gráfico de projeção hoje a 90 dias">
         <div className="fc-chart-title">Projeção</div>
-        <ResponsiveContainer width="100%" height={180}>
-          <AreaChart data={horizons} margin={{ left: -4, right: 8, top: 4, bottom: 4 }}>
-            <CartesianGrid stroke="rgba(255,255,255,0.06)" />
-            <XAxis dataKey="label" tick={{ fontSize: 10, fill: '#a1a7b3' }} />
-            <YAxis
-              tick={{ fontSize: 10, fill: '#a1a7b3' }}
-              width={56}
-              tickFormatter={(v) => (Math.abs(v) >= 1000 ? `${(v / 1000).toFixed(0)}k` : `${v}`)}
-            />
-            <Tooltip contentStyle={{ background: '#161b25', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 10, fontSize: 12 }} />
-            <Area type="monotone" dataKey="value" stroke="#7c5cff" fill="rgba(124,92,255,0.25)" />
-          </AreaChart>
-        </ResponsiveContainer>
+        <div className="chart-box">
+          <ResponsiveContainer width="100%" height={180}>
+            <AreaChart data={horizons} margin={CHART_MARGIN}>
+              <CartesianGrid stroke={CHART_GRID_STROKE} vertical={false} />
+              <XAxis dataKey="label" {...X_AXIS_PROPS} />
+              <YAxis {...Y_AXIS_PROPS} width={56} />
+              <Tooltip contentStyle={CHART_TOOLTIP_STYLE} formatter={(v) => fmtMoney(Number(v), currency)} />
+              <Area type="monotone" dataKey="value" name="Projeção" stroke="#7c5cff" fill="rgba(124,92,255,0.25)" strokeWidth={2} dot={false} />
+            </AreaChart>
+          </ResponsiveContainer>
+        </div>
       </div>
 
       {/* Safe Available */}

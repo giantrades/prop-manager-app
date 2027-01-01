@@ -7,7 +7,8 @@
 import { fmtMoney as fmtMoneyShared } from './currency';
 function fmtMoney(v: number | null | undefined, cur = 'USD') { return fmtMoneyShared(v, cur); }
 import React from 'react';
-import { ResponsiveContainer, BarChart, Bar, CartesianGrid, XAxis, YAxis, Tooltip, Legend } from 'recharts';
+import { ResponsiveContainer, BarChart, Bar, CartesianGrid, XAxis, YAxis, Tooltip } from 'recharts';
+import { ChartLegend, CHART_MARGIN, CHART_GRID_STROKE, CHART_TOOLTIP_STYLE, X_AXIS_PROPS, Y_AXIS_PROPS } from './chartUi';
 
 
 function fmtPct(v: number | null | undefined) {
@@ -71,27 +72,31 @@ export default function TaxCockpit({ cockpit, currency = 'USD', yearMonth, onExp
 
       <div className="tx-chart" role="img" aria-label="Gráfico day vs swing: líquido e IR">
         <div className="tx-chart-title">Day vs Swing — líquido e IR</div>
-        <ResponsiveContainer width="100%" height={180}>
-          <BarChart
-            data={[
-              { m: 'Day', líquido: cockpit.dayNet, IR: cockpit.dayTax },
-              { m: 'Swing', líquido: cockpit.swingNet, IR: cockpit.swingTax },
+        <div className="chart-box">
+          <ResponsiveContainer width="100%" height={180}>
+            <BarChart
+              data={[
+                { m: 'Day', 'Líquido': cockpit.dayNet, IR: cockpit.dayTax },
+                { m: 'Swing', 'Líquido': cockpit.swingNet, IR: cockpit.swingTax },
+              ]}
+              margin={CHART_MARGIN}
+            >
+              <CartesianGrid stroke={CHART_GRID_STROKE} vertical={false} />
+              <XAxis dataKey="m" {...X_AXIS_PROPS} />
+              <YAxis {...Y_AXIS_PROPS} width={56} />
+              <Tooltip contentStyle={CHART_TOOLTIP_STYLE} formatter={(v) => fmtMoney(Number(v), currency)} />
+              <Bar dataKey="Líquido" fill="#3498db" radius={[6, 6, 0, 0]} maxBarSize={46} />
+              <Bar dataKey="IR" fill="#e1b12c" radius={[6, 6, 0, 0]} maxBarSize={46} />
+            </BarChart>
+          </ResponsiveContainer>
+          <ChartLegend
+            align="center"
+            items={[
+              { name: 'Líquido', color: '#3498db', shape: 'bar' },
+              { name: 'IR estimado', color: '#e1b12c', shape: 'bar' },
             ]}
-            margin={{ left: -4, right: 8, top: 4, bottom: 4 }}
-          >
-            <CartesianGrid stroke="rgba(255,255,255,0.06)" />
-            <XAxis dataKey="m" tick={{ fontSize: 10, fill: '#a1a7b3' }} />
-            <YAxis
-              tick={{ fontSize: 10, fill: '#a1a7b3' }}
-              width={56}
-              tickFormatter={(v) => (Math.abs(v) >= 1000 ? `${(v / 1000).toFixed(0)}k` : `${v}`)}
-            />
-            <Tooltip contentStyle={{ background: '#161b25', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 10, fontSize: 12 }} />
-            <Legend wrapperStyle={{ fontSize: 11 }} />
-            <Bar dataKey="líquido" fill="#3498db" radius={[6, 6, 0, 0]} />
-            <Bar dataKey="IR" fill="#e1b12c" radius={[6, 6, 0, 0]} />
-          </BarChart>
-        </ResponsiveContainer>
+          />
+        </div>
       </div>
 
       <div className="tx-detail">
