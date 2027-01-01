@@ -56,6 +56,8 @@ const STORE_BY_ENTITY = {
   goal: 'goals',
   position: 'positions',
   card: 'cards',
+  option_leg: 'option_legs',
+  option_template: 'option_templates',
   prop_extension: 'prop_extensions',
   tax_record: 'tax_records',
   snapshot_networth: 'snapshots_networth',

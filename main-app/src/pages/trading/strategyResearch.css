@@ -12,6 +12,11 @@
 .sr-start-guide ol { display: grid; gap: 7px; margin: 10px 0; padding-left: 22px; color: var(--text); font-size: 12px; line-height: 1.5; }
 .sr-start-guide p { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
 .sr-link { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px; color: var(--brand); font-size: 12px; font-weight: 700; white-space: nowrap; }
+.sr-collapse { display: flex; flex-direction: column; gap: 8px; }
+.sr-collapse > summary { cursor: pointer; font-size: 13px; font-weight: 800; color: var(--text); }
+.sr-collapse p, .sr-collapse li { color: var(--muted); font-size: 12px; line-height: 1.55; }
+.sr-collapse ol { margin: 0; padding-left: 20px; display: grid; gap: 6px; }
+.sr-collapse .sr-link { justify-content: flex-start; min-height: 0; }
 .sr-source-card { display: flex; flex-direction: column; gap: 12px; }
 .sr-source-header, .sr-section-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
 .sr-source-header h2, .sr-section-heading h2 { margin: 0; font-size: 16px; }

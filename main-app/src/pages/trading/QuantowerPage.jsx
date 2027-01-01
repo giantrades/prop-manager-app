@@ -9,6 +9,7 @@ import { QuantowerAdapter, EXPECTED_BRIDGE_VERSION, normalizeBridgeUrl } from '@
 import {
   ingestQuantowerTrades,
 } from '@apps/lib/db';
+import ConnectionsManager from './ConnectionsManager';
 
 export default function QuantowerPage() {
   const finance = useFinance();
@@ -239,6 +240,8 @@ export default function QuantowerPage() {
           <LivePositions positions={livePositions} onClosePosition={handleClosePosition} />
         )}
       </div>
+
+      <ConnectionsManager />
 
       {result && (
         <div className="qt-result" role="status">

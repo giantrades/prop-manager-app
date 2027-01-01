@@ -432,20 +432,17 @@ export default function BacktestReviewPage() {
           )}
         </div>
       </div>
-      <ModuleTabs module="trading" />
+      <ModuleTabs module="research" />
 
-      <section className="card btr-notice" aria-label="Como usar a validação de backtest">
-        <Info size={17} aria-hidden="true" />
-        <div>
-          <strong>Backtest → revisão humana → lapidação da regra</strong>
-          <p>
-            Rode o motor Python (<code>python -m engine run --rule regra.json --candles candles.json --out report.json</code>)
-            e importe o `giantrades.backtest-report.v1` abaixo. Cada operação mostra o motivo pela RuleVersion, os níveis
-            planejados em R:R e o resultado. Suas revisões ficam salvas localmente e podem ser exportadas para a IA
-            propor uma nova versão da regra. Validar aqui não comprova edge nem envia ordens.
-          </p>
-        </div>
-      </section>
+      <details className="card btr-collapse">
+        <summary>Como usar a validação de backtest</summary>
+        <p>
+          Rode o motor Python (<code>python -m engine run --rule regra.json --candles candles.json --out report.json</code>)
+          e importe o `giantrades.backtest-report.v1` abaixo. Cada operação mostra o motivo pela RuleVersion, os níveis
+          planejados em R:R e o resultado. Suas revisões ficam salvas localmente e podem ser exportadas para a IA
+          propor uma nova versão da regra. Validar aqui não comprova edge nem envia ordens.
+        </p>
+      </details>
 
       <section className="card btr-import-card" aria-label="Importar relatório de backtest">
         <div className="btr-import-row">

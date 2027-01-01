@@ -1,8 +1,11 @@
+// Resumo de Estratégias & Robôs — no Home vira um widget no mesmo padrão visual
+// dos demais (hc-widget) e fica logo abaixo de Contas.
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useFinance } from '@apps/state';
 import { fmtMoney } from '@apps/ui/currency';
 import { robotPerformance, strategyMetrics } from '@apps/lib/db';
+import { FlaskConical, RefreshCw } from 'lucide-react';
 
 function pct(value) {
   if (value == null || !Number.isFinite(Number(value))) return '—';
@@ -63,70 +66,73 @@ export default function StrategyRobotSummary({ title = 'Estratégias & Robôs' }
   const activeRobots = data.robots.filter((robot) => robot.status === 'paper' || robot.status === 'live').length;
 
   return (
-    <section className="srs-card" aria-label={title}>
-      <div className="srs-head">
-        <div>
-          <h2 className="srs-title">{title}</h2>
-          <p className="srs-sub">Estratégias catalogadas, capital alocado e resultado derivado dos trades vinculados.</p>
-        </div>
-        <div className="srs-actions">
-          <button type="button" className="srs-btn" onClick={() => navigate('/strategies')}>Estratégias</button>
-          <button type="button" className="srs-btn" onClick={() => navigate('/automation')}>Automation</button>
-          <button type="button" className="srs-btn" onClick={load} aria-label="Atualizar resumo de estratégias e robôs">Atualizar</button>
-        </div>
+    <section className="hc-widget srs-widget" aria-label={title}>
+      <div className="hc-widget-head">
+        <h3 className="hc-widget-title"><FlaskConical size={14} strokeWidth={2.2} /> {title}</h3>
+        <span className="srs-head-actions">
+          <button type="button" className="srs-icon-btn" onClick={load} aria-label="Atualizar resumo de estratégias e robôs" title="Atualizar">
+            <RefreshCw size={12} />
+          </button>
+          <button type="button" className="hc-widget-link srs-link-btn" onClick={() => navigate('/research')}>abrir</button>
+        </span>
       </div>
 
       {loading ? (
-        <div className="srs-empty" role="status">Carregando estratégias e robôs…</div>
+        <div className="hc-empty">Carregando estratégias e robôs…</div>
       ) : (
         <>
-          <div className="srs-stats">
-            <div className="srs-stat"><span>Estratégias</span><strong>{data.strategies.length}</strong></div>
-            <div className="srs-stat"><span>Robôs ativos (paper/live)</span><strong>{activeRobots}</strong></div>
-            <div className="srs-stat"><span>Capital alocado</span><strong>{fmtMoney(view.capital)}</strong></div>
-            <div className="srs-stat"><span>PnL dos robôs</span><strong className={view.robotPnL >= 0 ? 'srs-pos' : 'srs-neg'}>{fmtMoney(view.robotPnL)}</strong></div>
-            <div className="srs-stat"><span>Exemplos de pesquisa</span><strong>{data.examples.length}</strong></div>
+          <div className="hc-stats">
+            <div className="hc-stat"><span className="hc-stat-label">Estratégias</span><span className="hc-stat-value">{data.strategies.length}</span></div>
+            <div className="hc-stat"><span className="hc-stat-label">Robôs ativos</span><span className="hc-stat-value">{activeRobots}</span></div>
+            <div className="hc-stat"><span className="hc-stat-label">Capital</span><span className="hc-stat-value">{fmtMoney(view.capital)}</span></div>
+            <div className="hc-stat"><span className="hc-stat-label">PnL robôs</span><span className="hc-stat-value" style={{ color: view.robotPnL >= 0 ? 'var(--green)' : 'var(--red)' }}>{fmtMoney(view.robotPnL)}</span></div>
           </div>
 
-          <div className="srs-columns">
+          <div className="srs-cols">
             <div className="srs-col">
               <div className="srs-col-title">Estratégias</div>
               {view.strategies.length === 0 ? (
-                <div className="srs-empty">Nenhuma estratégia criada ainda.</div>
-              ) : (
-                <div className="srs-list">
-                  {view.strategies.slice(0, 5).map(({ strategy, metrics, exampleCount }) => (
-                    <button type="button" key={strategy.id} className="srs-row" onClick={() => navigate('/strategies')}>
-                      <span className="srs-row-name">{strategy.name}</span>
-                      <span>{metrics.n} trades</span>
-                      <span>{metrics.n ? pct(metrics.winRate) : '—'}</span>
-                      <span>{metrics.n ? rLabel(metrics.avgR) : '—'}</span>
-                      <span>PF {pfLabel(metrics.profitFactor)}</span>
-                      <span>{exampleCount} exemplos</span>
-                      <span className={metrics.weightedPnL >= 0 ? 'srs-pos' : 'srs-neg'}>{fmtMoney(metrics.weightedPnL)}</span>
-                    </button>
-                  ))}
-                </div>
-              )}
+                <div className="hc-empty">Nenhuma estratégia criada ainda.</div>
+              ) : view.strategies.slice(0, 3).map(({ strategy, metrics, exampleCount }) => (
+                <button
+                  type="button"
+                  key={strategy.id}
+                  className="hc-row srs-row"
+                  onClick={() => navigate('/research/strategies')}
+                  title={`${strategy.name} · ${metrics.n} trades · ${metrics.n ? pct(metrics.winRate) : '—'} win · ${metrics.n ? rLabel(metrics.avgR) : '—'} avg R · PF ${pfLabel(metrics.profitFactor)} · ${exampleCount} exemplos`}
+                >
+                  <span className="hc-row-name">{strategy.name}</span>
+                  <span className="hc-row-sub">{metrics.n} trades · {metrics.n ? pct(metrics.winRate) : '—'} · PF {pfLabel(metrics.profitFactor)}</span>
+                  <span className={`hc-row-val ${metrics.weightedPnL >= 0 ? 'hc-pos' : 'hc-neg'}`}>{fmtMoney(metrics.weightedPnL)}</span>
+                </button>
+              ))}
             </div>
             <div className="srs-col">
               <div className="srs-col-title">Robôs</div>
               {view.robots.length === 0 ? (
-                <div className="srs-empty">Nenhum robô cadastrado. Cadastre robô, estratégia, conta e capital na aba Robôs.</div>
-              ) : (
-                <div className="srs-list">
-                  {view.robots.slice(0, 5).map(({ robot, perf }) => (
-                    <button type="button" key={robot.id} className="srs-row" onClick={() => navigate('/automation')}>
-                      <span className="srs-row-name">{robot.name}</span>
-                      <span>{fmtMoney(robot.capital)}</span>
-                      <span className={perf.realizedPnL >= 0 ? 'srs-pos' : 'srs-neg'}>{fmtMoney(perf.realizedPnL)}</span>
-                      <span>{pct(perf.returnPct)}</span>
-                      <span>{perf.n} trades</span>
-                    </button>
-                  ))}
-                </div>
-              )}
+                <div className="hc-empty">Nenhum robô cadastrado.</div>
+              ) : view.robots.slice(0, 3).map(({ robot, perf }) => (
+                <button
+                  type="button"
+                  key={robot.id}
+                  className="hc-row srs-row"
+                  onClick={() => navigate('/research/automation')}
+                  title={`${robot.name} · capital ${fmtMoney(robot.capital)} · ${perf.n} trades · ${pct(perf.returnPct)}`}
+                >
+                  <span className="hc-row-name">{robot.name}</span>
+                  <span className="hc-row-sub">{robot.status} · {perf.n} trades · {pct(perf.returnPct)}</span>
+                  <span className={`hc-row-val ${perf.realizedPnL >= 0 ? 'hc-pos' : 'hc-neg'}`}>{fmtMoney(perf.realizedPnL)}</span>
+                </button>
+              ))}
             </div>
+          </div>
+
+          <div className="srs-foot">
+            <button type="button" className="srs-pill" onClick={() => navigate('/research/strategies')}>Estratégias</button>
+            <button type="button" className="srs-pill" onClick={() => navigate('/research/lab')}>Research Lab</button>
+            <button type="button" className="srs-pill" onClick={() => navigate('/research/backtests')}>Backtests</button>
+            <button type="button" className="srs-pill" onClick={() => navigate('/research/automation')}>Automação</button>
+            {data.examples.length > 0 && <span className="srs-count">{data.examples.length} exemplo(s) de pesquisa</span>}
           </div>
         </>
       )}
@@ -135,35 +141,24 @@ export default function StrategyRobotSummary({ title = 'Estratégias & Robôs' }
 }
 
 const SRS_CSS = `
-.srs-card { display: flex; flex-direction: column; gap: 12px; padding: 16px; border: 1px solid var(--soft); border-radius: 14px; background: var(--bg); }
-.srs-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px; }
-.srs-title { margin: 0; font-size: 16px; color: var(--text); }
-.srs-sub { margin: 4px 0 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
-.srs-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.srs-btn { min-height: 40px; padding: 8px 12px; border: 1px solid var(--gray); border-radius: 9px; background: transparent; color: var(--text); cursor: pointer; font: inherit; font-size: 12px; font-weight: 700; }
-.srs-btn:hover { border-color: var(--brand); color: var(--brand); }
-.srs-stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
-.srs-stat { display: flex; flex-direction: column; gap: 4px; padding: 10px; border-radius: 10px; background: var(--soft); }
-.srs-stat span { color: var(--muted); font-size: 11px; line-height: 1.35; }
-.srs-stat strong { font-size: 16px; font-variant-numeric: tabular-nums; color: var(--text); }
-.srs-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-.srs-col { display: flex; flex-direction: column; gap: 7px; min-width: 0; }
-.srs-col-title { color: var(--muted); font-size: 11px; font-weight: 800; letter-spacing: 0.4px; text-transform: uppercase; }
-.srs-list { display: flex; flex-direction: column; gap: 6px; }
-.srs-row { display: grid; grid-template-columns: minmax(120px, 1.5fr) repeat(5, minmax(0, 1fr)); align-items: center; gap: 6px; width: 100%; padding: 8px 10px; border: 1px solid var(--soft); border-radius: 9px; background: transparent; color: var(--text); cursor: pointer; font: inherit; font-size: 12px; text-align: right; font-variant-numeric: tabular-nums; }
-.srs-col:last-child .srs-row { grid-template-columns: minmax(110px, 1.4fr) repeat(4, minmax(0, 1fr)); }
-.srs-row:hover { border-color: var(--brand); }
-.srs-row-name { overflow: hidden; text-align: left; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
-.srs-pos { color: var(--green); }
-.srs-neg { color: var(--red); }
-.srs-empty { padding: 10px; border: 1px dashed var(--gray); border-radius: 9px; color: var(--muted); font-size: 12px; line-height: 1.5; }
-@media (max-width: 900px) {
-  .srs-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .srs-columns { grid-template-columns: minmax(0, 1fr); }
-}
-@media (max-width: 520px) {
-  .srs-row, .srs-col:last-child .srs-row { grid-template-columns: minmax(90px, 1.4fr) repeat(2, minmax(0, 1fr)); }
-  .srs-row > span:nth-child(n+4) { display: none; }
+.srs-widget { flex: 1; min-width: 0; }
+.srs-head-actions { display: inline-flex; align-items: center; gap: 8px; }
+.srs-icon-btn { background: transparent; border: 1px solid var(--soft); border-radius: 8px; color: var(--muted); width: 26px; height: 26px; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+.srs-icon-btn:hover { color: var(--text); border-color: var(--brand); }
+.srs-link-btn { background: transparent; border: none; padding: 0; cursor: pointer; font: inherit; }
+.srs-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.srs-col { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.srs-col-title { font-size: 11px; font-weight: 800; letter-spacing: 0.4px; text-transform: uppercase; color: var(--muted); margin-bottom: 2px; }
+.srs-row { width: 100%; background: transparent; border: none; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: 8px; padding: 6px 4px; }
+.srs-row:hover { background: rgba(255,255,255,0.04); }
+.srs-row .hc-row-name { min-width: 0; }
+.srs-row .hc-row-sub { flex: 0 1 auto; text-align: right; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.srs-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: auto; padding-top: 4px; }
+.srs-pill { background: rgba(255,255,255,0.04); border: 1px solid var(--soft); color: var(--text); font-size: 11px; font-weight: 600; border-radius: 999px; padding: 5px 10px; cursor: pointer; }
+.srs-pill:hover { border-color: var(--brand); color: var(--brand); }
+.srs-count { margin-left: auto; font-size: 11px; color: var(--muted); }
+@media (max-width: 620px) {
+  .srs-cols { grid-template-columns: 1fr; }
 }
 `;
 if (typeof document !== 'undefined' && !document.getElementById('srs-styles')) {

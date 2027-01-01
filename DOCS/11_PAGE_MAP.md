@@ -29,7 +29,7 @@ packages/lib/db/*.ts ................. MOTORES (DataService, DataChainEngine, se
 
 - **Navegação:** `main-app/src/navConfig.js` (fonte única: âncoras da sidebar + abas + palette).
 - **Abas de módulo:** `main-app/src/ModuleTabs.jsx` (`<ModuleTabs module="dinheiro" />`).
-  Item de `children` aceita `group` (ex.: `Macro`, `Live`) → divisor de grupo na barra.
+  A barra renders only the module children (sem divisores/labels de grupo).
 - **Sidebar:** `main-app/src/Navbar.jsx` (clique no módulo → dashboard; sem acordeão).
 - **Tema/glass:** `packages/ui/styles.css` (+ `main-app/src/styles.css` p/ shell).
 
@@ -43,12 +43,13 @@ packages/lib/db/*.ts ................. MOTORES (DataService, DataChainEngine, se
 | `/trading` | Trading | `command/TradingDashboardPage.jsx` | `JournalDashboard.tsx` | `risk.snapshot()`, `ds.trades`, checklist |
 | `/journal` | Trading | `trading/JournalPage.jsx` | `HeatmapSection`, `BreakdownSection`, `HistogramR`, `DurationAnalysis`, `WeeklyReview`, `PlaybookPanel`, `NotesEditor` | `ds.trades`, `journalAnalytics.ts` |
 | `/trades` | Trading | `trading/TradesPage.jsx` | `Trades.tsx`, `TradeForm.tsx` | `ds.trades`, `chain.syncTrade/deleteTrade`, `csvImport.ts` |
-| `/options` | Trading | `trading/OptionsPage.jsx` | `options/OptionAnalyzer.tsx`, `OptionDesk.tsx`, `OptionChainEditor.tsx`, `OptionSmile.tsx`, `OptionPositions.tsx`, `OptionLegForm.tsx`, `OptionBoundary.tsx` | `options.ts` (templates/agregação/rolagem/fechamento), `optionsImport.ts` (CSV), `financialFormulas.ts § Opções` (BSM/gregas/payoff/T+0/What-If/risco), `ds.optionChain/optionLegs/meta` |
+| `/research` | Research | `research/ResearchDashboardPage.jsx` | Hub de atalhos (estratégias, lab, backtests, automação, opções) | `DataService.strategies/robots/researchExamples/optionLegs` |
+| `/research/options` (redirect `/options`) | Research | `trading/OptionsPage.jsx` | `options/OptionAnalyzer.tsx`, `OptionDesk.tsx`, `OptionChainEditor.tsx`, `OptionSmile.tsx`, `OptionPositions.tsx`, `OptionLegForm.tsx`, `OptionBoundary.tsx` | `options.ts` (templates/agregação/rolagem/fechamento), `optionsImport.ts` (CSV), `financialFormulas.ts § Opções` (BSM/gregas/payoff/T+0/What-If/risco), `ds.optionChain/optionLegs/meta` |
 | `/playbook` | Trading | `trading/PlaybookPage.jsx` | `PreTradeChecklist`, `Strategies`, `EmotionalDiary` | `strategies.ts`, `checklist.ts` |
-| `/strategy-research` | Trading | `trading/StrategyResearchPage.jsx` | `lightweight-charts` candles + volume, seleção, desenhos, estratégia e catálogo | `QuantowerAdapter`, `DataService.researchExamples/strategies`, `researchExamples.ts` |
-| `/strategies` | Trading | `trading/StrategiesPage.jsx` | Cards de estratégias, métricas, dados IA e dossiê | `DataService.strategies/robots/researchExamples/trades`, `strategyManagement.ts`, `strategies.ts` |
-| `/backtest-review` | Trading | `trading/BacktestReviewPage.jsx` | Importa relatório de backtest, gráfico com níveis/RR/motivo e validação humana por operação | `DataService.backtestRuns`, `backtestReviews.ts`, `QuantowerAdapter`, `lightweight-charts` |
-| `/automation` (alias `/robots`) | Trading | `trading/RobotsPage.jsx` | Automation/robôs Python: capital, estratégia/conta, status e desempenho derivado | `DataService.robots/strategies/accounts/trades`, `strategyManagement.ts` |
+| `/research/lab` (redirect `/strategy-research`) | Research | `trading/StrategyResearchPage.jsx` | `lightweight-charts` candles + volume, seleção, desenhos, estratégia e catálogo | `QuantowerAdapter`, `DataService.researchExamples/strategies`, `researchExamples.ts` |
+| `/research/strategies` (redirect `/strategies`) | Research | `trading/StrategiesPage.jsx` | Cards de estratégias, métricas, dados IA e dossiê | `DataService.strategies/robots/researchExamples/trades`, `strategyManagement.ts`, `strategies.ts` |
+| `/research/backtests` (redirect `/backtest-review`) | Research | `trading/BacktestReviewPage.jsx` | Importa relatório de backtest, gráfico com níveis/RR/motivo e validação humana por operação | `DataService.backtestRuns`, `backtestReviews.ts`, `QuantowerAdapter`, `lightweight-charts` |
+| `/research/automation` (redirect `/automation`, `/robots`) | Research | `trading/RobotsPage.jsx` | Automação/robôs Python: capital, estratégia/conta, status e desempenho derivado | `DataService.robots/strategies/accounts/trades`, `strategyManagement.ts` |
 | `/risk` | Trading | `command/EngineViews.jsx` → `RiskPage()` | `RiskCenter.tsx` | `risk.snapshot()` |
 | `/live-positions` | Trading | `trading/LivePositionsPage.jsx` | (tabela inline) | `usePlatform().livePositions`, `QuantowerAdapter.modifyPosition/closePosition` |
 | `/contas` | Contas | `command/AccountsDashboardPage.jsx` | `RiskCenter` pills (inline) | `risk.snapshot()`, `firmPnlByFirm`, `listFirms` |
@@ -71,36 +72,35 @@ packages/lib/db/*.ts ................. MOTORES (DataService, DataChainEngine, se
 | `/market/heatmap` | Market | `market/MarketHeatmapPage.jsx` | `market/MarketHeatmap.tsx`, `MarketEtfMap.tsx`, `MarketBasketHeatmap.tsx` (+ `treemap.ts`) | `useMarketData`, `buildHeatmap`/`buildEtfMap`/`buildThemes`/`buildFactors` |
 | `/market/breadth` | Market | `market/MarketBreadthPage.jsx` | `market/MarketBreadthHub.tsx` | `useMarketData`, `buildBreadthDetail`/`buildThemes`/`buildFactors` |
 | `/market/movers` | Market | `market/MarketMoversPage.jsx` | `market/MarketMovers.tsx` | `useMarketData`, `buildMovers` |
-| `/macro` | Market (Macro) | `macro/MacroDashboardPage.jsx` | `market/MacroDashboard.tsx` | `useMarketData`, `buildMacroDashboard`/`Summary`/`Pulse`/`Movers` (`macroDashboard.ts`), `buildAlerts`/`buildIntradayBreadth` |
-| `/macro/news` | Market (Macro) | `macro/MacroNewsPage.jsx` | `market/MacroNews.tsx` | `useNews`, `rankNews` (`news.ts`) |
-| `/macro/session-tape` | Market (Macro) | `macro/MacroSessionTapePage.jsx` | `market/MacroCrossAsset.tsx` | `useMarketData` (1d/5m), `buildCrossAssetSeries` |
-| `/macro/crypto` | Market (Macro) | `crypto/CryptoOverviewPage.jsx` | `market/CryptoOverview.tsx` | `useMarketData` (chave `crypto`), `buildCryptoBoard` (`marketCrypto.ts`) |
-| `/macro/rates` | Market (Macro) | `macro/MacroRatesPage.jsx` | `market/MacroRates.tsx` | `useMarketData`, `buildRatesLiquidity`/`buildCreditStress` |
-| `/macro/vol` | Market (Macro) | `macro/MacroVolPage.jsx` | `market/MacroVol.tsx` | `useMarketData`, `buildVolRegime` |
-| `/macro/curves` | Market (Macro) | `macro/MacroCurvesPage.jsx` | `market/MacroCurves.tsx` | `useMarketData`, `buildYieldCurve`/`buildYieldSpreads` |
-| `/macro/events` | Market (Macro) | `macro/MacroEventsPage.jsx` | `market/MacroEvents.tsx` | `fetchEconomicEvents` (`economicCalendar.ts`) |
+| `/macro` | Market | `macro/MacroDashboardPage.jsx` | `market/MacroDashboard.tsx` | `useMarketData`, `buildMacroDashboard`/`Summary`/`Pulse`/`Movers` (`macroDashboard.ts`), `buildAlerts`/`buildIntradayBreadth` |
+| `/macro/news` (redirect `/macro/events`) | Market | `macro/MacroNewsPage.jsx` | `market/MacroNews.tsx` | `useNews`, `rankNews` (`news.ts`) |
+| `/macro/rates` (redirect `/macro/vol`, `/macro/curves`) | Market | `macro/MacroRatesVolPage.jsx` | `market/MacroRatesVol.tsx` (juros + crédito + curva + vol numa página) | `useMarketData`, `buildRatesLiquidity`/`buildCreditStress`, `buildYieldCurve`/`buildYieldSpreads`, `buildVolRegime` |
 | `/scanner` | Scanner | `scanner/ScannerScreenerPage.jsx` | `market/MarketScreener.tsx` | `useMarketData` (chave `market`), `buildScreener` (`marketScanner.ts`) |
-| `/live` | Scanner (Live) | `live/LiveSetupboardPage.jsx` | `market/LiveSetupboard.tsx` | `useMarketData` (1mo), `buildSetupboard` (`marketLive.ts`) |
-| `/live/intraday-breadth` | Scanner (Live) | `live/LiveIntradayBreadthPage.jsx` | `market/LiveIntradayBreadth.tsx` | `useMarketData` (1d/5m), `buildIntradayBreadth` |
-| `/live/alerts` | Scanner (Live) | `live/LiveAlertsPage.jsx` | `market/LiveAlerts.tsx` | `useMarketData`, `buildAlerts` |
-| `/settings` | Sistema | `trading/SettingsPage.jsx` | `SyncConflicts.tsx` | `dumpAppDb`/`restoreAppDb`, `supabase` |
-| `/quantower` | Sistema | `trading/QuantowerPage.jsx` | — | `quantowerAdapter`, `quantowerIngest.ts` |
+| `/settings` | Sistema | `trading/SettingsPage.jsx` | SyncConflicts (recolhido), bulk resolve | `supabase`, `useCloudStatus`, `useCurrency` |
+| `/settings/notificacoes` | Sistema | `trading/NotificationsSettingsPage.jsx` | Regras de ações/alertas + push | `getActionRules`, `useCommandSnapshot`, `usePush` |
+| `/quantower` | Sistema | `trading/QuantowerPage.jsx` | `ConnectionsManager.jsx` | `quantowerAdapter`, `quantowerIngest.ts` |
 | `/import` | Sistema | `trading/DataPage.jsx` | — | `bankImport.ts`, `importPayouts.ts` |
+
+> Rotas legadas removidas das abas: `/live*` redirecionam para `/macro`; `/macro/session-tape`
+> e `/macro/crypto` para `/macro`; `/crypto` para `/macro`. Páginas antigas continuam no repo
+> sem entrada de navegação.
 
 ## 3. Detalhe por módulo
 
 ### Home (âncora `home`) — dashboard `/`
 - **HomePage** `command/HomePage.jsx` — snapshot + widgets (`WIDGETS` localStorage
   `homeWidgetsHidden`) + painel Personalizar. UI: `HomeCommandCenter.tsx`
-  (hero patrimônio + quadrants Trading Today/Action Center/Investments/Goals/Money +
-  **Renda de opções** (`OptionIncome`) + Insights).
+  (hero patrimônio + widgets Trading/Gastos/Investimentos/Opções/Contas/Metas + widget
+  **Estratégias & Robôs** `StrategyRobotSummary.jsx` no mesmo padrão `hc-widget`, abaixo de
+  Contas/Metas + Ações + Calendário + Insights).
 - **CalendarPage** `command/CalendarPage.jsx` — calendário unificado (trades, bills, tax,
   aportes). UI `FinancialCalendar.tsx`.
 - **ActionCenterPage** `command/ActionCenterPage.jsx` — flags dos motores. UI `ActionCenter.tsx`.
 
 ### Trading (âncora `trading`) — dashboard `/trading`
-- **TradingDashboardPage** — PnL hoje, contas em risco, checklist do dia, estratégias +
-  `JournalDashboard`. Abas Resumo|Journal|Trades|Positions & Orders.
+- **TradingDashboardPage** — PnL hoje, contas em risco, checklist do dia + `JournalDashboard`.
+  Abas **Resumo | Journal | Trades | Positions & Orders** (enxuto: pesquisa/automação/opções
+  foram para o módulo Research).
 - **JournalPage** — 2 modos internos: Review | Playbook. Review = heatmaps (sessão/dia da
   semana/mapa mundial), breakdowns, distribuição R, duração e review semanal; notas por
   `NotesEditor.tsx`. Analytics em `journalAnalytics.ts` (testes `journalAnalytics.test.ts`).
@@ -110,12 +110,29 @@ packages/lib/db/*.ts ................. MOTORES (DataService, DataChainEngine, se
   anti-reimport). Escrita sempre por `ds.trades.put` + `chain.syncTrade`; exclusão por
   `chain.deleteTrade` + `rememberDeletedTrades`.
 - **PlaybookPage** — checklist do dia + edge por estratégia + diário emocional×R.
-- **Opções (F2/F3 offline — spec em `DOCS/10_MODULES/options/00-spec.md`)** — aba `/options`
-  no módulo Trading (Resumo|Journal|Trades|**Opções**|Positions & Orders): **Analyzer**
+
+### Research (âncora `research`) — dashboard `/research`
+> Workspace próprio para pesquisa, validação e automação (saiu do Trading).
+> Abas: **Resumo | Estratégias | Research Lab | Backtests | Automação | Opções**.
+> Rotas antigas redirecionam para as novas (`/options`→`/research/options`,
+> `/strategy-research`→`/research/lab`, `/backtest-review`→`/research/backtests`,
+> `/strategies`→`/research/strategies`, `/automation` e `/robots`→`/research/automation`).
+- **ResearchDashboardPage** (`/research`) — hub com atalhos e contagens (estratégias, robôs,
+  exemplos, pernas de opções) para cada área.
+- **Estratégias** (`/research/strategies`) — cards por estratégia, métricas derivadas dos trades,
+  regras e dados de IA; aviso de metodologia recolhido.
+- **Research Lab** (`/research/lab`) — coleta de exemplos com contexto de candles, tese e revisão;
+  limites/guia recolhidos em `<details>`.
+- **Backtests** (`/research/backtests`) — importa relatório, valida R:R e revisão humana;
+  instruções recolhidas.
+- **Automação** (`/research/automation`) — robôs Python, capital, status e PnL vinculado;
+  limites de execução recolhidos.
+- **Opções (F2/F3 offline — spec em `DOCS/10_MODULES/options/00-spec.md`)** — `/research/options`
+  (no módulo Research; era uma aba do Trading): **Analyzer**
   (`packages/ui/options/OptionAnalyzer.tsx` — 37 templates, payoff, breakevens, gregas),
   **Desk** (`OptionDesk.tsx` — chain com IV/Δ/OI + paper), **Smile** (`OptionSmile.tsx`) e
   **Posições** (`OptionPositions.tsx`). Paper → "Salvar estratégia" grava em `option_legs`.
-  Sub-abas atuais: Analyzer · Desk · **Cotações** (`OptionChainEditor.tsx`: manual + CSV) · Smile ·
+  Sub-abas atuais: Analyzer · **Cotações** (`OptionChainEditor.tsx`: manual + CSV) · Smile ·
   Posições (fechar/rolar/exercer, registrar operação `OptionLegForm.tsx`, risk gate).
   Parâmetros (spot por subjacente, taxa, multiplicador padrão, estresse) em `meta['options.settings']`.
   Widgets em outras páginas: Journal → `options/OptionAnalytics.tsx` (por subjacente);
@@ -150,11 +167,12 @@ packages/lib/db/*.ts ................. MOTORES (DataService, DataChainEngine, se
 - **GastosDashboardPage** — porta de entrada: gasto do mês, orçamento, a pagar, saldo do mês,
   próximas a vencer (15d), projeção de caixa, top categorias, faturas e últimos lançamentos.
   Widgets reordenáveis/ocultáveis (layout no meta `ui:widgets:gastos`) e com tendência (Δ + sparkline).
-- **ExpensesPage** (aba "Lançamentos", `/expenses`) — Gastos estilo Mobills: Quick Add (≤3 toques),
-  ícones, recorrentes, contas a pagar/receber com status, parcelamento, cartão/fatura
-  (aberta/fechada/paga/parcial), tags, ranking, busca, visão por dia com **saldo acumulado** e
-  importador OFX/CSV/QIF v2 (conta/moeda/FITID/mapeamento/regras). UI `Expenses.tsx` + `QuickAddExpense.tsx`.
-  Testes `expenses.test.ts`, `bankImport.test.ts`, `amount.test.ts`.
+- **ExpensesPage** (aba "Lançamentos", `/expenses`) — Gastos estilo Mobills: resumo compacto,
+  Quick Add (≤3 toques), barra enxuta (mês, tipo, busca, filtros, Novo), extrato único agrupado
+  por dia com total diário, pendências consolidadas, recorrentes em bloco recolhido e formulário
+  em sheet (campos avançados em "Mais opções"). Ações secundárias (transferir/importar extrato
+  OFX/CSV/QIF/PDF/foto) ficam em "Mais ações". Sem export CSV. UI `Expenses.tsx` +
+  `QuickAddExpense.tsx`. Testes `expenses.test.ts`, `bankImport.test.ts`, `amount.test.ts`.
 - **BudgetPage** (aba "Orçamento", `/gastos/orcamento`) — quanto ainda posso gastar (e por dia),
   sugestão pela média de 3 meses, copiar do mês anterior, visão por grupo e rollover (B1).
 - **CategoriasPage** (aba "Categorias", `/gastos/categorias`) — CRUD (ícone/cor/pai/subcategoria),
@@ -186,9 +204,9 @@ packages/lib/db/*.ts ................. MOTORES (DataService, DataChainEngine, se
 ### Market (âncora `market`) — dashboard `/market`
 > Terminal de mercado **read-only** (não escreve saldo/ledger). Spec em
 > `DOCS/10_MODULES/market/00-spec.md`. Dados: Yahoo (batch via proxy) + Brapi/CoinGecko.
-> **Âncora única** que absorve **Macro + Crypto** (grupo `Macro` na barra de abas) —
-> a sidebar tem uma aba principal só. Sub-abas: Environment, Heatmap, Breadth, Movers,
-> Macro, News, Session tape, Crypto, Rates, Vol, Curves, Events.
+> **Âncora única** (sidebar): Environment, Heatmap, Breadth, Movers, Macro, Juros & Vol,
+> Notícias. Crypto, Session tape, Curves, Vol e Events saíram da barra (Curvas/Vol/Juros
+> combinados em **Juros & Vol**; Crypto/Session tape/Events redirecionam). Sem divisores de grupo.
 - **MarketDashboardPage** (`/market`, "Environment") — visão cross-asset por grupos
   (índices, setores, juros/crédito, câmbio, commodities, cripto), com **leitura do dia**
   (resumo textual), sparkline, variação e **regime de risco** (`buildRiskComposite`).
@@ -209,11 +227,11 @@ packages/lib/db/*.ts ................. MOTORES (DataService, DataChainEngine, se
   `useMarketData.js` (SWR + auto-refresh 60s, 1 fetch compartilhado por `MARKET_FULL_SYMBOLS`).
   Proxy `netlify/functions/yahoo-quote.ts` (modo batch `?symbols=&range=&interval=`).
 
-#### Macro + Crypto (grupo `Macro` dentro da âncora `market`)
+#### Macro (dentro da âncora `market`)
 > Painel macro **read-only**. Spec em `DOCS/10_MODULES/market/00-spec.md`. Dados: Yahoo
-> (batch via proxy, range `1mo`/`1d`; session tape `1d`/`5m`) + notícias RSS + calendário free.
+> (batch via proxy, range `1mo`/`1d`) + notícias RSS + calendário free.
 > **Não é mais âncora própria:** vive nas abas do Market. Absorve o antigo Live
-> (pulso de regime, alerts e breadth intraday no dashboard) e o antigo Crypto (aba própria).
+> (pulso de regime, alerts e breadth intraday no dashboard) e o antigo Crypto.
 - **MacroDashboardPage** (`/macro`) — tela principal: **leitura do dia** (resumo),
   **pulso de risco** (ações/vol/crédito/dólar/juros), **alertas objetivos**, grupos de
   cartões (índices, juros/crédito, câmbio, commodities, cripto, vol) com sparkline,
@@ -225,18 +243,13 @@ packages/lib/db/*.ts ................. MOTORES (DataService, DataChainEngine, se
   e busca. UI `MacroNews.tsx`; `rankNews`/`fetchNews` (`news.ts`); proxy
   `netlify/functions/news.ts` (RSS sem chave; Financial Juice plugável via `NEWS_EXTRA_FEED`).
   Doc: `04-news.md`.
-- **MacroSessionTapePage** (`/macro/session-tape`) — intraday (barras de 5 min) normalizado
-  no open da sessão. UI `MacroCrossAsset.tsx`; `buildCrossAssetSeries(..., { granularity: '5m' })`.
-- **CryptoOverviewPage** (`/macro/crypto`) — KPIs (BTC/ETH, adv/dec, média), tiles com
-  sparkline e tabela de majors. UI `CryptoOverview.tsx`; `buildCryptoBoard` (`marketCrypto.ts`).
-- **MacroRatesPage** (`/macro/rates`) — yields do Treasury + ETFs de duration/crédito +
-  stress de crédito (HY vs Treasury). UI `MacroRates.tsx`; `buildRatesLiquidity`/`buildCreditStress`.
-- **MacroVolPage** (`/macro/vol`) — VIX + estrutura a termo (9D/VIX/3M/6M), contango/
-  backwardation e regime. UI `MacroVol.tsx`; `buildVolRegime`.
-- **MacroCurvesPage** (`/macro/curves`) — curva de juros + spreads 10y−3m / 30y−10y / 10y−5y.
-  UI `MacroCurves.tsx`; `buildYieldCurve`/`buildYieldSpreads`.
-- **MacroEventsPage** (`/macro/events`) — calendário econômico do mês (alta importância).
-  UI `MacroEvents.tsx`; `fetchEconomicEvents` + `monthRange` (`economicCalendar.ts`).
+- **MacroRatesVolPage** (`/macro/rates`, "Juros & Vol") — página única: juros & crédito
+  (yields, HY/IG, stress), curva US Treasury (spreads + gráfico + pontos) e volatilidade
+  (VIX, regime, estrutura a termo). UI `MacroRatesVol.tsx`; `buildRatesLiquidity`/
+  `buildCreditStress`, `buildYieldCurve`/`buildYieldSpreads`, `buildVolRegime`.
+  Rotas antigas `/macro/vol` e `/macro/curves` redirecionam para cá; `/macro/events`→`/macro/news`.
+- **Removido da navegação:** `/macro/session-tape`, `/macro/crypto`, `/macro/vol`,
+  `/macro/curves`, `/macro/events` (páginas antigas continuam no repo como redirect).
 - **Motor** `packages/lib/db/marketMacro.ts` + `macroDashboard.ts` + `marketLive.ts` +
   `news.ts` — universos e builders puros. Compartilha `fetchMarketQuotes`/`useMarketData`
   (chaves `macro` e `macro-session`) e `useNews`.
@@ -244,26 +257,21 @@ packages/lib/db/*.ts ................. MOTORES (DataService, DataChainEngine, se
 ### Scanner (âncora `scanner`) — `/scanner`
 > Screener **read-only** configurável. Spec em `DOCS/10_MODULES/market/00-spec.md`.
 > **Compartilha o MESMO fetch/cache do Market** (chave `market` + `MARKET_FULL_SYMBOLS`).
-> **Absorve o antigo Live** (grupo `Live` na barra de abas: Setupboard, Intraday breadth,
-> Alerts) — a sidebar tem uma aba principal só.
-- **ScannerScreenerPage** (`/scanner`) — screener estilo mercado: presets (Gainers/Losers/
-  Volume/Movers/Near 5d high-low), filtros (universo ações/setores/cestas/tudo, setor, direção,
-  variação mín./máx., preço mín./máx., volume mín., busca), ordenação por coluna, limite, export
-  CSV e filtros persistidos (`localStorage`). UI `MarketScreener.tsx`; `buildScreener`/
-  `applyPreset` (`marketScanner.ts`). Métricas de 5d (`change5d`/`offHigh5d`/`offLow5d`) do série.
-  **Linguagem de regras:** editor de texto (`change > 2% AND volume > 1M`…) com parser/avaliador
-  em `screenerRules.ts` (`parseRule`/`evaluateRule`, `RULE_FIELDS`/`RULE_EXAMPLES` para o guia no
-  app) e referência em `DOCS/10_MODULES/market/01-scanner-rules.md`.
-  **Fundamentos & Earnings:** seção separada com regra própria (`fundamentals.ts`,
-  `FUNDAMENTAL_FIELDS`) e feed plugável (`VITE_FUNDAMENTALS_ENDPOINT`; sem feed = “Aguardando
-  feed”; contrato em `02-fundamentals-feed.md`). **Campos personalizados:** expressões
-  (`customFields.ts`) persistidas em `localStorage` e usáveis como campos normais.
-- **Live (grupo na barra de abas)** — `LiveSetupboardPage` (`/live`, regime agregado:
-  trend SPY vs SMA20, breadth setorial, vol/VIX, crédito HY−IEF, juros, dólar;
-  `buildSetupboard`), `LiveIntradayBreadthPage` (`/live/intraday-breadth`, % acima do open
-  da sessão, adv/dec e barras; `buildIntradayBreadth`), `LiveAlertsPage` (`/live/alerts`,
-  vol spike, breadth thrust, curva invertida, estresse de crédito, BTC, dólar;
-  `buildAlerts`). UIs em `packages/ui/market/Live*.tsx`; motor `marketLive.ts`.
+> **Só uma aba (Screener)** — sem barra de abas. O antigo grupo Live saiu da navegação
+> (`/live*` redireciona para `/macro`, que já tem pulso, alerts e breadth intraday).
+- **ScannerScreenerPage** (`/scanner`) — screener enxuto: presets, filtros essenciais
+  (busca, universo, setor, direção), "Mais filtros" recolhido (variação, preço, volume, limite),
+  regra em linguagem + ajuda recolhida, "Avançado" recolhido (fundamentos + campos
+  personalizados), resultados ordenáveis e export CSV em botão-ícone. UI `MarketScreener.tsx`;
+  `buildScreener`/`applyPreset` (`marketScanner.ts`). Métricas de 5d (`change5d`/`offHigh5d`/
+  `offLow5d`) da série. **Linguagem de regras:** `screenerRules.ts` (`parseRule`/`evaluateRule`,
+  `RULE_FIELDS`/`RULE_EXAMPLES`); referência em `DOCS/10_MODULES/market/01-scanner-rules.md`.
+  **Fundamentos & Earnings:** `fundamentals.ts`, `FUNDAMENTAL_FIELDS`, feed plugável
+  (`VITE_FUNDAMENTALS_ENDPOINT`; contrato em `02-fundamentals-feed.md`). **Campos personalizados:**
+  `customFields.ts` persistentes em `localStorage`.
+- **Live (removido da navegação)** — `LiveSetupboardPage` (`/live`), `LiveIntradayBreadthPage`
+  (`/live/intraday-breadth`) e `LiveAlertsPage` (`/live/alerts`) redirecionam para `/macro`.
+  UIs `packages/ui/market/Live*.tsx`; motor `marketLive.ts`.
 
 ### Relatórios (âncora `relatorios`) — `/reports`
 - **ReportsPage** — cards (patrimônio/firm-6m/IR-6m) + barras firm×mês + tabela de
@@ -271,10 +279,16 @@ packages/lib/db/*.ts ................. MOTORES (DataService, DataChainEngine, se
   DARF, exposição cambial dedicada.
 
 ### Sistema (âncora `system`) — dashboard `/settings`
-- **SettingsPage** — global: moeda + taxa USD/BRL de exibição, dados (export/import/payouts
-  legado), push, conta, conflitos de sync. **Regra:** config específica de módulo fica no
-  módulo, não aqui.
-- **QuantowerPage** — bridge live. **DataPage** — importações.
+- **SettingsPage** — enxuto: sincronização automática Supabase (status + "Sincronizar agora";
+  conflitos com resolução em lote "Manter este aparelho"/"Usar a nuvem", detalhes recolhidos),
+  backup extra Drive/Proton recolhido, moeda + taxa USD/BRL e conta (Sair). Sem export/import
+  JSON `app-db v3` e sem estratégias/robôs/notificações aqui. **Regra:** config específica de
+  módulo fica no módulo, não aqui.
+- **NotificationsSettingsPage** (`/settings/notificacoes`) — regras de Ações/notificações
+  (quais viram alerta na Home/gaveta) e Notificações push + resumo diário.
+- **QuantowerPage** — bridge live + `ConnectionsManager` (conexões/associação de contas).
+- **DataPage** — dados de demonstração.
+- Abas: Settings | Notificações | Categorias de gastos | Quantower | Dados Teste.
 
 ## 4. Onde ficam as peças transversais
 

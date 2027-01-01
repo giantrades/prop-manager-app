@@ -72,17 +72,19 @@ const TradingDashboardPage = lazyRetry(pageLoaders['/trading']);
 const InvestmentsDashboardPage = lazyRetry(pageLoaders['/investimentos']);
 const PlanningDashboardPage = lazyRetry(pageLoaders['/planejamento']);
 
+const ResearchDashboardPage = lazyRetry(pageLoaders['/research']);
 const JournalPage = lazyRetry(pageLoaders['/journal']);
 const TradesPage = lazyRetry(pageLoaders['/trades']);
-const OptionsPage = lazyRetry(pageLoaders['/options']);
+const OptionsPage = lazyRetry(pageLoaders['/research/options']);
 const PlaybookPage = lazyRetry(pageLoaders['/playbook']);
-const StrategyResearchPage = lazyRetry(pageLoaders['/strategy-research']);
-const BacktestReviewPage = lazyRetry(pageLoaders['/backtest-review']);
-const StrategiesPage = lazyRetry(pageLoaders['/strategies']);
-const RobotsPage = lazyRetry(pageLoaders['/robots']);
+const StrategyResearchPage = lazyRetry(pageLoaders['/research/lab']);
+const BacktestReviewPage = lazyRetry(pageLoaders['/research/backtests']);
+const StrategiesPage = lazyRetry(pageLoaders['/research/strategies']);
+const RobotsPage = lazyRetry(pageLoaders['/research/automation']);
 const AccountsPage = lazyRetry(pageLoaders['/accounts']);
 const PayoutsPage = lazyRetry(pageLoaders['/payouts']);
 const SettingsPage = lazyRetry(pageLoaders['/settings']);
+const NotificationsSettingsPage = lazyRetry(pageLoaders['/settings/notificacoes']);
 const GoalsManagePage = lazyRetry(pageLoaders['/goals']);
 const LivePositionsPage = lazyRetry(pageLoaders['/live-positions']);
 const DataPage = lazyRetry(pageLoaders['/import']);
@@ -99,16 +101,8 @@ const MarketBreadthPage = lazyRetry(pageLoaders['/market/breadth']);
 const MarketMoversPage = lazyRetry(pageLoaders['/market/movers']);
 const MacroDashboardPage = lazyRetry(pageLoaders['/macro']);
 const MacroNewsPage = lazyRetry(pageLoaders['/macro/news']);
-const MacroSessionTapePage = lazyRetry(pageLoaders['/macro/session-tape']);
-const MacroCryptoPage = lazyRetry(pageLoaders['/macro/crypto']);
-const MacroRatesPage = lazyRetry(pageLoaders['/macro/rates']);
-const MacroVolPage = lazyRetry(pageLoaders['/macro/vol']);
-const MacroCurvesPage = lazyRetry(pageLoaders['/macro/curves']);
-const MacroEventsPage = lazyRetry(pageLoaders['/macro/events']);
+const MacroRatesVolPage = lazyRetry(pageLoaders['/macro/rates']);
 const ScannerScreenerPage = lazyRetry(pageLoaders['/scanner']);
-const LiveSetupboardPage = lazyRetry(pageLoaders['/live']);
-const LiveIntradayBreadthPage = lazyRetry(pageLoaders['/live/intraday-breadth']);
-const LiveAlertsPage = lazyRetry(pageLoaders['/live/alerts']);
 
 function RouteFallback() {
   return (
@@ -324,17 +318,17 @@ export default function App() {
             <Route path="/market/movers" element={<MarketMoversPage />} />
             <Route path="/macro" element={<MacroDashboardPage />} />
             <Route path="/macro/news" element={<MacroNewsPage />} />
-            <Route path="/macro/session-tape" element={<MacroSessionTapePage />} />
-            <Route path="/macro/crypto" element={<MacroCryptoPage />} />
-            <Route path="/macro/rates" element={<MacroRatesPage />} />
-            <Route path="/macro/vol" element={<MacroVolPage />} />
-            <Route path="/macro/curves" element={<MacroCurvesPage />} />
-            <Route path="/macro/events" element={<MacroEventsPage />} />
-            <Route path="/live" element={<LiveSetupboardPage />} />
-            <Route path="/live/intraday-breadth" element={<LiveIntradayBreadthPage />} />
-            <Route path="/live/alerts" element={<LiveAlertsPage />} />
+            <Route path="/macro/rates" element={<MacroRatesVolPage />} />
+            <Route path="/macro/vol" element={<Navigate to="/macro/rates" replace />} />
+            <Route path="/macro/curves" element={<Navigate to="/macro/rates" replace />} />
+            <Route path="/macro/events" element={<Navigate to="/macro/news" replace />} />
+            <Route path="/macro/session-tape" element={<Navigate to="/macro" replace />} />
+            <Route path="/macro/crypto" element={<Navigate to="/macro" replace />} />
+            <Route path="/live" element={<Navigate to="/macro" replace />} />
+            <Route path="/live/intraday-breadth" element={<Navigate to="/macro" replace />} />
+            <Route path="/live/alerts" element={<Navigate to="/macro" replace />} />
             <Route path="/scanner" element={<ScannerScreenerPage />} />
-            <Route path="/crypto" element={<Navigate to="/macro/crypto" replace />} />
+            <Route path="/crypto" element={<Navigate to="/macro" replace />} />
             <Route path="/import" element={<DataPage />} />
             <Route path="/quantower" element={<QuantowerPage />} />
 
@@ -342,13 +336,21 @@ export default function App() {
             <Route path="/journal" element={<JournalPage />} />
             <Route path="/journal/*" element={<JournalPage />} />
             <Route path="/trades" element={<TradesPage />} />
-            <Route path="/options" element={<OptionsPage />} />
             <Route path="/playbook" element={<PlaybookPage />} />
-            <Route path="/strategy-research" element={<StrategyResearchPage />} />
-            <Route path="/backtest-review" element={<BacktestReviewPage />} />
-            <Route path="/strategies" element={<StrategiesPage />} />
-            <Route path="/automation" element={<RobotsPage />} />
-            <Route path="/robots" element={<Navigate to="/automation" replace />} />
+
+            {/* Research & Automação (workspace próprio, fora do Trading) */}
+            <Route path="/research" element={<ResearchDashboardPage />} />
+            <Route path="/research/strategies" element={<StrategiesPage />} />
+            <Route path="/research/lab" element={<StrategyResearchPage />} />
+            <Route path="/research/backtests" element={<BacktestReviewPage />} />
+            <Route path="/research/automation" element={<RobotsPage />} />
+            <Route path="/research/options" element={<OptionsPage />} />
+            <Route path="/options" element={<Navigate to="/research/options" replace />} />
+            <Route path="/strategy-research" element={<Navigate to="/research/lab" replace />} />
+            <Route path="/backtest-review" element={<Navigate to="/research/backtests" replace />} />
+            <Route path="/strategies" element={<Navigate to="/research/strategies" replace />} />
+            <Route path="/automation" element={<Navigate to="/research/automation" replace />} />
+            <Route path="/robots" element={<Navigate to="/research/automation" replace />} />
 
             {/* Money OS (engine-driven) */}
             <Route path="/accounts" element={<AccountsPage />} />
@@ -356,6 +358,7 @@ export default function App() {
 
             {/* Legado */}
             <Route path="/settings" element={<SettingsPage />} />
+            <Route path="/settings/notificacoes" element={<NotificationsSettingsPage />} />
           </Routes>
           </Suspense>
         </div>

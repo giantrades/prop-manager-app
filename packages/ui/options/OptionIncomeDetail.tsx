@@ -43,7 +43,7 @@ export default function OptionIncomeDetail({ currency = 'USD', renderOptionsLink
     return (
       <div className="opx-empty" role="status">
         <span>Sem calls ou puts vendidas abertas. Registre em Trading → Opções.</span>
-        {renderOptionsLink ? renderOptionsLink('Abrir Opções') : <a className="opx-btn small" href="/options">Abrir Opções</a>}
+        {renderOptionsLink ? renderOptionsLink('Abrir Opções') : <a className="opx-btn small" href="/research/options">Abrir Opções</a>}
       </div>
     );
   }

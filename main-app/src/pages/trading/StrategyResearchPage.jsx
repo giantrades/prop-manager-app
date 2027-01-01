@@ -1133,32 +1133,24 @@ export default function StrategyResearchPage() {
           {connection.checking ? 'Verificando Quantower…' : connection.online ? 'Quantower conectado' : 'Quantower offline'}
         </div>
       </div>
-      <ModuleTabs module="trading" />
+      <ModuleTabs module="research" />
 
-      <section className="card sr-notice" aria-label="Limites do MVP">
-        <AlertTriangle size={18} aria-hidden="true" />
-        <div>
-          <strong>Pacote de análise para IA — ordens apenas planejadas, nunca enviadas</strong>
-          <p>
-            Cada exemplo pode guardar contexto de candles completos anteriores à decisão, a janela posterior
-            para revisão, imagem do gráfico com níveis de preço e um plano de ordem estruturado. O plano é
-            somente anotação: nada é enviado ao Quantower. Não é backtest nem evidência estatística de edge.
-          </p>
-        </div>
-        <a className="sr-link" href="/quantower"><ExternalLink size={15} /> Configurar bridge</a>
-      </section>
-
-      <section className="card sr-start-guide" aria-label="Como iniciar a coleta de exemplos">
-        <h2>Como começar a coletar exemplos</h2>
+      <details className="card sr-collapse">
+        <summary>Limites do Research Lab e como coletar exemplos</summary>
+        <p>
+          Cada exemplo pode guardar contexto de candles anteriores à decisão, a janela posterior para revisão,
+          imagem do gráfico e um plano de ordem estruturado — somente anotação: nada é enviado ao Quantower.
+          Não é backtest nem evidência estatística de edge.
+        </p>
         <ol>
           <li>Confirme o status “Quantower conectado”; escolha o contrato exato de MGC, GC, MNQ ou NQ e carregue os candles.</li>
           <li>Clique no candle da decisão e depois no fim da janela que quer revisar. O contexto de entrada usa somente candles anteriores ao primeiro clique.</li>
           <li>Selecione a estratégia vinculada, classifique também perdas, breakevens, oportunidades não executadas e setups rejeitados. Registre a tese; plano de entrada/stop/alvos é opcional.</li>
-          <li>Salve. O exemplo fica neste navegador. Para análise da IA, baixe o JSON e a imagem do mesmo registro (ou exporte o catálogo completo) e envie à IA.</li>
-          <li>Cole a revisão recebida no campo “Revisão da IA” do exemplo e salve novamente: ela passa a acompanhar os próximos pacotes, mantendo o ciclo humano + IA rastreável.</li>
+          <li>Salve. Para análise da IA, baixe o JSON e a imagem do registro (ou exporte o catálogo completo) e envie à IA.</li>
+          <li>Cole a revisão recebida no campo “Revisão da IA” do exemplo e salve novamente para acompanhar os próximos pacotes.</li>
         </ol>
-        <p>A IA ainda não está conectada ao app e nenhum backtest ou ordem é executado automaticamente. Use a análise para formular hipóteses; valide-as depois com dados históricos, regras determinísticas e somente então avalie automação.</p>
-      </section>
+        <p>A IA ainda não está conectada ao app e nenhum backtest ou ordem é executado automaticamente. <a className="sr-link" href="/quantower">Configurar bridge</a></p>
+      </details>
 
       <section className="card sr-source-card" aria-label="Fonte de dados e controles do gráfico">
         <div className="sr-source-header">
@@ -1427,7 +1419,7 @@ export default function StrategyResearchPage() {
                 <option value="">Sem estratégia</option>
                 {strategies.map((strategy) => <option key={strategy.id} value={strategy.id}>{strategy.name}</option>)}
               </select>
-              <a className="sr-manage-link" href="/strategies">Criar / gerenciar estratégias →</a>
+              <a className="sr-manage-link" href="/research/strategies">Criar / gerenciar estratégias →</a>
             </label>
             <label className="sr-field">
               <span>Classificação *</span>
@@ -1541,7 +1533,7 @@ export default function StrategyResearchPage() {
                 {strategies.map((strategy) => <option key={strategy.id} value={strategy.id}>{strategy.name}</option>)}
               </select>
             </label>
-            <a className="sr-manage-link" href="/strategies">Ver cards e métricas →</a>
+            <a className="sr-manage-link" href="/research/strategies">Ver cards e métricas →</a>
           </div>
           <div className="sr-count-grid" aria-label="Contagem por classificação">
             {[

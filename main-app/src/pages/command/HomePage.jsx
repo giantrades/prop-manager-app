@@ -18,6 +18,7 @@ const WIDGETS = [
   { id: 'investments', label: 'Investimentos' },
   { id: 'options', label: 'Opções' },
   { id: 'payouts', label: 'Contas & Payouts' },
+  { id: 'strategies', label: 'Estratégias & Robôs' },
   { id: 'goals', label: 'Metas' },
   { id: 'actions', label: 'Ações' },
   { id: 'freshness', label: 'Frescor dos dados' },
@@ -113,7 +114,6 @@ export default function HomePage() {
           <button className="cmd-refresh" onClick={() => setCustomizing(false)}>Pronto</button>
         </div>
       )}
-      <StrategyRobotSummary title="Estratégias & Robôs" />
       <HomeCommandCenter
         snapshot={snapshot}
         actions={actions}
@@ -121,6 +121,7 @@ export default function HomePage() {
         calendar={calendar}
         loading={loading}
         hidden={hidden}
+        strategyWidget={<StrategyRobotSummary title="Estratégias & Robôs" />}
       />
     </div>
   );

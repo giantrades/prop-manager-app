@@ -29,6 +29,8 @@ interface HomeCommandCenterProps {
   calendar?: HomeCalendar;
   loading?: boolean;
   hidden?: string[];
+  /** Slot para o widget de Estratégias & Robôs (renderizado no padrão hc-widget). */
+  strategyWidget?: React.ReactNode;
 }
 
 function fmtMoney(v: unknown, cur: string = 'R$'): string { return fmtMoneyShared(v, cur); }
@@ -80,7 +82,7 @@ function Widget({ id, title, to = null, hide, children }: WidgetProps) {  if (hi
   );
 }
 
-export default function HomeCommandCenter({ snapshot = null, actions = [], insights = [], calendar = { events: [], holidays: [] }, hidden = [] }: HomeCommandCenterProps) {
+export default function HomeCommandCenter({ snapshot = null, actions = [], insights = [], calendar = { events: [], holidays: [] }, hidden = [], strategyWidget = null }: HomeCommandCenterProps) {
   const hide = (id: string): boolean => (hidden || []).includes(id);
   const drawer = useEntityDrawer();
   if (!snapshot) {
@@ -216,7 +218,7 @@ export default function HomeCommandCenter({ snapshot = null, actions = [], insig
           ) : <div className="hc-empty">Cadastre posições/contas para ver a alocação.</div>}
         </Widget>)}
 
-        {!hide('options') && (<Widget key="options" id="options" title="Renda de opções" to="/options" hide={hide}>
+        {!hide('options') && (<Widget key="options" id="options" title="Renda de opções" to="/research/options" hide={hide}>
           <OptionIncome height={150} />
         </Widget>)}
 
@@ -265,6 +267,12 @@ export default function HomeCommandCenter({ snapshot = null, actions = [], insig
             </div>
           )}
         </Widget>)}
+
+        {strategyWidget && !hide('strategies') && (
+          <div key="strategies" data-span={2} style={{ display: 'flex', width: '100%' }}>
+            {strategyWidget}
+          </div>
+        )}
 
         {!hide('actions') && (<Widget key="actions" id="actions" title="Ações" hide={hide}>
           {actions.length === 0 ? (

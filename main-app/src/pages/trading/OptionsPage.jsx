@@ -360,7 +360,7 @@ export default function OptionsPage() {
     return (
       <div className="cmd-page">
         <div className="cmd-page-head"><h1 className="cmd-page-title">Opções</h1></div>
-        <ModuleTabs module="trading" />
+        <ModuleTabs module="research" />
         <div className="opx-stack" role="status" aria-label="Carregando opções">
           <div className="opx-skel" /><div className="opx-skel" style={{ minHeight: 220 }} />
         </div>
@@ -378,7 +378,7 @@ export default function OptionsPage() {
           </button>
         </div>
       </div>
-      <ModuleTabs module="trading" />
+      <ModuleTabs module="research" />
 
       {loadError && (
         <div className="opx-alert bad" role="alert">

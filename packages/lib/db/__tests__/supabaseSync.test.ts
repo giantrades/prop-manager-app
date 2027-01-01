@@ -175,6 +175,37 @@ describe('Fase 6/7 — supabaseSync (borda snake_case)', () => {
     expect(byTable.strategy_rules.spec).toEqual({ entry: { direction: 'long', conditions: ['c1'] } });
   });
 
+  it('push de option_leg/option_template grava nas tabelas corretas em snake_case', async () => {
+    const { ds } = makeDs();
+    const { supabase, calls } = mockSupabase();
+    const sync = createSupabaseSync(supabase as any, ds, async () => 'user-1');
+    await sync.push([
+      {
+        entityType: 'option_leg',
+        record: {
+          id: 'leg-1', accountId: 'acc-1', underlying: 'AAPL', symbol: 'AAPL C200',
+          right: 'call', strike: 200, expiry: '2026-12-18', qty: 1, multiplier: 100,
+          entryPrice: 5.2, entryDatetime: '2026-01-01T10:00:00Z', fees: 1,
+          greeksEntry: { delta: 0.4 }, groupId: 'grp-1', source: 'manual', tags: ['income'],
+          updatedAt: '2026-01-01T10:00:00Z', deviceId: 'dev', version: 1,
+        } as any,
+      },
+      {
+        entityType: 'option_template',
+        record: {
+          id: 'tpl-1', name: 'Meu spread', category: 'up',
+          legs: [{ right: 'call', qty: 1, strikeOffset: 'atm' }], description: 'custom',
+          updatedAt: '2026-01-01T10:00:00Z', deviceId: 'dev', version: 1,
+        } as any,
+      },
+    ]);
+    const byTable = Object.fromEntries(calls.upsert.map((c) => [c.table, c.rows[0] as Record<string, unknown>]));
+    expect(byTable.option_legs.account_id).toBe('acc-1');
+    expect(byTable.option_legs.entry_price).toBe(5.2);
+    expect(byTable.option_legs.greeks_entry).toEqual({ delta: 0.4 });
+    expect(byTable.option_templates.legs).toEqual([{ right: 'call', qty: 1, strikeOffset: 'atm' }]);
+  });
+
   it('meta sincroniza por denylist: dados do usuário sobem, estado do device não', async () => {
     const { ds } = makeDs();
     const { supabase, calls } = mockSupabase();

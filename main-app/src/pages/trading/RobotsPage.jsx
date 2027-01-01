@@ -239,17 +239,17 @@ export default function RobotsPage() {
           </button>
         </div>
       </div>
-      <ModuleTabs module="trading" />
+      <ModuleTabs module="research" />
 
-      <section className="card sg-notice" aria-label="Limites de execução">
-        <strong>Plano de controle — robôs Python executam via API/ponte autorizada</strong>
+      <details className="card sg-collapse">
+        <summary>Limites de execução</summary>
         <p>
           Este cadastro registra status, estratégia, conta e capital de referência. O PnL e o retorno vêm apenas de trades
           que você vincular ao robô (campo “Robô” em Trades); capital aqui não altera saldo de conta. O executor Python
           deverá consumir a RuleVersion aprovada e registrar sinais/ordens/fills de volta no control plane — nenhuma ordem
           é enviada por esta tela.
         </p>
-      </section>
+      </details>
 
       <div className="sg-stats" aria-label="Resumo de robôs">
         <div className="sg-stat"><span>Robôs</span><strong>{data.robots.length}</strong></div>
@@ -390,7 +390,7 @@ export default function RobotsPage() {
                 <div className="sg-card-footer">
                   <button type="button" className="sg-btn" onClick={() => exportPythonConfig({ robot, strategy, account, currentRule, readiness })}>Config Python</button>
                   <button type="button" className="sg-btn" onClick={() => navigate('/trades')}>Vincular trades</button>
-                  <button type="button" className="sg-btn" onClick={() => navigate('/strategies')}>Ver estratégias</button>
+                  <button type="button" className="sg-btn" onClick={() => navigate('/research/strategies')}>Ver estratégias</button>
                 </div>
               </article>
             );

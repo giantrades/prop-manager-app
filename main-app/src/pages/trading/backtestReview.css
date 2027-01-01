@@ -5,6 +5,9 @@
 .btr-notice strong { font-size: 13px; color: var(--text); }
 .btr-notice p { margin: 5px 0 0; color: var(--muted); font-size: 12px; line-height: 1.55; }
 .btr-notice code { font-size: 11px; overflow-wrap: anywhere; color: var(--text); }
+.btr-collapse > summary { cursor: pointer; font-size: 13px; font-weight: 800; color: var(--text); }
+.btr-collapse p { margin: 8px 0 0; color: var(--muted); font-size: 12px; line-height: 1.55; }
+.btr-collapse code { font-size: 11px; overflow-wrap: anywhere; color: var(--text); }
 .btr-import-card { display: flex; flex-direction: column; gap: 11px; }
 .btr-import-row { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; }
 .btr-field { display: flex; flex-direction: column; gap: 5px; min-width: 0; flex: 1 1 220px; }

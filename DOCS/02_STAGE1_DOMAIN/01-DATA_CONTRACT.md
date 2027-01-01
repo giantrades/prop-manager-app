@@ -24,8 +24,8 @@ tax_records, snapshots_networth, firm_costs, cards, option_legs, option_template
 > v5 adicionou as 3 stores de opções (F0 do `DOCS/10_MODULES/options/00-spec.md`):
 > `option_legs` (pernas; índices `underlying_expiry`, `account_entry`, `groupId`, `quantowerId`),
 > `option_templates` (custom; built-ins no código) e `option_chain` (CACHE volátil da cadeia).
-> `option_chain` não tem `entityType` mapeado (não sincroniza). `option_legs`/`option_templates`
-> sincronizarão quando houver tabela Supabase (fase F4).
+> `option_chain` não tem `entityType` mapeado (não sincroniza — cache volátil). `option_legs` e
+> `option_templates` sincronizam via Supabase (migration `024_options_sync.sql`).
 >
 > v6 adiciona `researchExamples` para o Research Lab. É local-only neste MVP e guarda snapshots
 > OHLCV limitados de contexto, nunca ticks brutos. Não tem tabela Supabase nem entra no fluxo

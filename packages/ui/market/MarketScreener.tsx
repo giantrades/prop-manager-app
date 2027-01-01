@@ -1,6 +1,6 @@
-// SCANNER — Screener configurável estilo mercado: presets, filtros, regras em linguagem
-// (com destaque), seção separada de fundamentos/earnings, campos personalizados, ordenação
-// por coluna e export CSV. Só apresenta; cálculo em `marketScanner.ts`/`screenerRules.ts`.
+// SCANNER — Screener enxuto: presets, filtros essenciais, regra em linguagem e
+// resultados. Fundamentos/campos personalizados ficam recolhidos em "Avançado".
+// Só apresenta; cálculo em `marketScanner.ts`/`screenerRules.ts`.
 import React, { useEffect, useState } from 'react';
 import { Download, RefreshCw } from 'lucide-react';
 import { changeClass, fmtPct, fmtPrice, fmtVolume, injectMarketStyles } from './marketUi';
@@ -65,8 +65,8 @@ function exportCsv(rows: ScreenerResult['rows']): void {
 const STATUS_META: Record<FundamentalsUiStatus, { cls: string; label: string }> = {
   ok: { cls: 'ok', label: 'Feed ok' },
   loading: { cls: 'warn', label: 'Carregando feed…' },
-  not_configured: { cls: 'warn', label: 'Aguardando feed' },
-  offline: { cls: 'off', label: 'Feed indisponível (cache)' },
+  not_configured: { cls: 'warn', label: 'Sem feed' },
+  offline: { cls: 'off', label: 'Feed offline (cache)' },
 };
 
 export default function MarketScreener({
@@ -117,8 +117,8 @@ export default function MarketScreener({
         </span>
         {at && <span className="mk-status">atualizado {new Date(at).toLocaleTimeString('pt-BR')}</span>}
         <span className="mk-toolbar-spacer" />
-        <button type="button" className="mk-btn" onClick={() => exportCsv(result.rows)} disabled={result.rows.length === 0}>
-          <Download size={14} /> CSV
+        <button type="button" className="mk-btn" onClick={() => exportCsv(result.rows)} disabled={result.rows.length === 0} title="Exportar resultados em CSV" aria-label="Exportar resultados em CSV">
+          <Download size={14} />
         </button>
         {onRefresh && (
           <button type="button" className="mk-btn" onClick={onRefresh} disabled={loading} aria-busy={loading}>
@@ -143,195 +143,183 @@ export default function MarketScreener({
         ))}
       </div>
 
-      <div className="mk-field" style={{ marginBottom: 12 }}>
-        <span className="mk-field-label">Regras do scan (linguagem)</span>
-        <RuleEditor
-          value={filters.rules}
-          onChange={(v) => set('rules', v)}
-          placeholder="ex: change > 2% AND volume > 1M"
-          error={result.ruleError ? `Erro na regra: ${result.ruleError}` : null}
-          extraNumericFields={mainExtraFields}
-          helpId="screener-rules-help"
-          ariaLabel="Regras do scan"
-        />
-        <details className="mk-help" id="screener-rules-help">
-          <summary>Como escrever as regras</summary>
-          <h4>Campos (percentuais em pontos: 2 = 2%)</h4>
-          <div className="mk-help-grid">
-            {RULE_FIELDS.map((f) => (
-              <div className="mk-help-row" key={f.key}>
-                <span className="mk-help-key"><code>{f.key}</code></span>
-                <span>{f.label}{f.unit ? ` (${f.unit})` : ''} · {f.aliases.join(', ')}</span>
-              </div>
-            ))}
-          </div>
-          {customIds.length > 0 && (
-            <>
-              <h4>Seus campos personalizados</h4>
-              <div className="mk-help-grid">
-                {customIds.map((id) => (
-                  <div className="mk-help-row" key={id}><span className="mk-help-key"><code>{id}</code></span></div>
-                ))}
-              </div>
-            </>
-          )}
-          <h4>Operadores</h4>
-          <div>A comparação: <code>&gt;</code> <code>&gt;=</code> <code>&lt;</code> <code>&lt;=</code> <code>=</code> <code>!=</code></div>
-          <div>Faixa: <code>between X and Y</code> · Texto: <code>contains</code> · Lista: <code>in (a, b)</code></div>
-          <div>Lógica: <code>AND</code>, <code>OR</code>, <code>NOT</code>, parênteses. Números aceitam <code>%</code>, <code>k</code>, <code>M</code>, <code>B</code>.</div>
-          <h4>Exemplos (clique para usar)</h4>
-          <div className="mk-example-list">
-            {RULE_EXAMPLES.map((ex) => (
-              <button key={ex} type="button" className="mk-example" onClick={() => set('rules', ex)}>{ex}</button>
-            ))}
+      <section className="mk-group" aria-label="Filtros do screener">
+        <div className="mk-filters">
+          <label className="mk-field">
+            <span className="mk-field-label">Buscar</span>
+            <input className="mk-input" type="search" placeholder="símbolo ou nome"
+              value={filters.query} onChange={(e) => set('query', e.target.value)} />
+          </label>
+          <label className="mk-field">
+            <span className="mk-field-label">Universo</span>
+            <select className="mk-select" value={filters.universe} onChange={(e) => set('universe', e.target.value as ScreenerFilters['universe'])}>
+              <option value="stocks">Ações (S&P-like)</option>
+              <option value="sectors">Setores (SPDR)</option>
+              <option value="baskets">Cestas (temas/fatores/ETF)</option>
+              <option value="all">Tudo (rastreado)</option>
+            </select>
+          </label>
+          <label className="mk-field">
+            <span className="mk-field-label">Setor</span>
+            <select className="mk-select" value={filters.sector} onChange={(e) => set('sector', e.target.value)}>
+              <option value="all">Todos</option>
+              {SECTORS.map((s) => (
+                <option key={s.id} value={s.id}>{s.label}</option>
+              ))}
+            </select>
+          </label>
+          <label className="mk-field">
+            <span className="mk-field-label">Direção</span>
+            <select className="mk-select" value={filters.direction} onChange={(e) => set('direction', e.target.value as ScreenerFilters['direction'])}>
+              <option value="all">Todas</option>
+              <option value="up">Em alta</option>
+              <option value="down">Em queda</option>
+            </select>
+          </label>
+        </div>
+
+        <details className="mk-help">
+          <summary>Mais filtros</summary>
+          <div className="mk-filters" style={{ marginTop: 10 }}>
+            <label className="mk-field">
+              <span className="mk-field-label">Var. mín. (%)</span>
+              <input className="mk-input" type="number" inputMode="decimal" step="0.5" placeholder="ex: 2"
+                value={filters.minChangePct != null ? (filters.minChangePct * 100).toString() : ''}
+                onChange={(e) => { const v = numOrNull(e.target.value); set('minChangePct', v == null ? null : v / 100); }} />
+            </label>
+            <label className="mk-field">
+              <span className="mk-field-label">Var. máx. (%)</span>
+              <input className="mk-input" type="number" inputMode="decimal" step="0.5" placeholder="ex: -2"
+                value={filters.maxChangePct != null ? (filters.maxChangePct * 100).toString() : ''}
+                onChange={(e) => { const v = numOrNull(e.target.value); set('maxChangePct', v == null ? null : v / 100); }} />
+            </label>
+            <label className="mk-field">
+              <span className="mk-field-label">Preço mín.</span>
+              <input className="mk-input" type="number" inputMode="decimal" step="1" placeholder="ex: 10"
+                value={filters.minPrice != null ? String(filters.minPrice) : ''}
+                onChange={(e) => set('minPrice', numOrNull(e.target.value))} />
+            </label>
+            <label className="mk-field">
+              <span className="mk-field-label">Preço máx.</span>
+              <input className="mk-input" type="number" inputMode="decimal" step="1" placeholder="ex: 500"
+                value={filters.maxPrice != null ? String(filters.maxPrice) : ''}
+                onChange={(e) => set('maxPrice', numOrNull(e.target.value))} />
+            </label>
+            <label className="mk-field">
+              <span className="mk-field-label">Volume mín.</span>
+              <input className="mk-input" type="number" inputMode="numeric" step="100000" placeholder="ex: 1000000"
+                value={filters.minVolume != null ? String(filters.minVolume) : ''}
+                onChange={(e) => set('minVolume', numOrNull(e.target.value))} />
+            </label>
+            <label className="mk-field">
+              <span className="mk-field-label">Limite</span>
+              <select className="mk-select" value={String(filters.limit)} onChange={(e) => set('limit', Number(e.target.value))}>
+                <option value="30">30</option>
+                <option value="60">60</option>
+                <option value="120">120</option>
+              </select>
+            </label>
           </div>
         </details>
-      </div>
 
-      <section className="mk-group" aria-label="Fundamentos e earnings">
-        <div className="mk-group-head">
-          <span className="mk-group-title">Fundamentos &amp; Earnings</span>
-          <span className={`mk-pill ${status.cls}`}>
+        <div className="mk-field">
+          <span className="mk-field-label">Regras do scan</span>
+          <RuleEditor
+            value={filters.rules}
+            onChange={(v) => set('rules', v)}
+            placeholder="ex: change > 2% AND volume > 1M"
+            error={result.ruleError ? `Erro na regra: ${result.ruleError}` : null}
+            extraNumericFields={mainExtraFields}
+            helpId="screener-rules-help"
+            ariaLabel="Regras do scan"
+          />
+          <details className="mk-help" id="screener-rules-help">
+            <summary>Como escrever as regras</summary>
+            <h4>Campos (percentuais em pontos: 2 = 2%)</h4>
+            <div className="mk-help-grid">
+              {RULE_FIELDS.map((f) => (
+                <div className="mk-help-row" key={f.key}>
+                  <span className="mk-help-key"><code>{f.key}</code></span>
+                  <span>{f.label}{f.unit ? ` (${f.unit})` : ''} · {f.aliases.join(', ')}</span>
+                </div>
+              ))}
+            </div>
+            {customIds.length > 0 && (
+              <>
+                <h4>Seus campos personalizados</h4>
+                <div className="mk-help-grid">
+                  {customIds.map((id) => (
+                    <div className="mk-help-row" key={id}><span className="mk-help-key"><code>{id}</code></span></div>
+                  ))}
+                </div>
+              </>
+            )}
+            <h4>Operadores</h4>
+            <div>A comparação: <code>&gt;</code> <code>&gt;=</code> <code>&lt;</code> <code>&lt;=</code> <code>=</code> <code>!=</code></div>
+            <div>Faixa: <code>between X and Y</code> · Texto: <code>contains</code> · Lista: <code>in (a, b)</code></div>
+            <div>Lógica: <code>AND</code>, <code>OR</code>, <code>NOT</code>, parênteses. Números aceitam <code>%</code>, <code>k</code>, <code>M</code>, <code>B</code>.</div>
+            <h4>Exemplos (clique para usar)</h4>
+            <div className="mk-example-list">
+              {RULE_EXAMPLES.map((ex) => (
+                <button key={ex} type="button" className="mk-example" onClick={() => set('rules', ex)}>{ex}</button>
+              ))}
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <details className="mk-help">
+        <summary>
+          Avançado (fundamentos e campos personalizados)
+          <span className={`mk-pill ${status.cls}`} style={{ marginLeft: 8 }}>
             {status.label}
             {fundamentalsStatus === 'ok' && fundamentalsAt ? ` · ${new Date(fundamentalsAt).toLocaleTimeString('pt-BR')}` : ''}
           </span>
+        </summary>
+        <div className="mk-field" style={{ marginTop: 10 }}>
+          <span className="mk-field-label">Regras de fundamentos e earnings</span>
+          {fundamentalsStatus === 'not_configured' && (
+            <p className="mk-subtitle" style={{ margin: 0 }}>Sem feed configurado — regras de fundamentos não retornam ativos.</p>
+          )}
+          {fundamentalsStatus === 'offline' && (
+            <p className="mk-subtitle" style={{ margin: 0 }}>Feed indisponível; usando cache quando houver.</p>
+          )}
+          <RuleEditor
+            value={filters.fundamentalRules}
+            onChange={(v) => set('fundamentalRules', v)}
+            placeholder="ex: pe < 25 AND revenuegrowth > 10"
+            error={result.fundamentalRuleError ? `Erro na regra de fundamentos: ${result.fundamentalRuleError}` : null}
+            extraNumericFields={FUNDAMENTAL_FIELD_KEYS}
+            helpId="fundamentals-help"
+            ariaLabel="Regras de fundamentos e earnings"
+          />
+          <details className="mk-help" id="fundamentals-help">
+            <summary>Campos de fundamentos</summary>
+            <div className="mk-help-grid">
+              {FUNDAMENTAL_FIELDS.map((f) => (
+                <div className="mk-help-row" key={f.key}>
+                  <span className="mk-help-key"><code>{f.key}</code></span>
+                  <span>{f.label}{f.unit ? ` (${f.unit})` : ''} · {f.aliases.join(', ')}</span>
+                </div>
+              ))}
+            </div>
+            <h4>Exemplos (clique para usar)</h4>
+            <div className="mk-example-list">
+              {FUNDAMENTAL_RULE_EXAMPLES.map((ex) => (
+                <button key={ex} type="button" className="mk-example" onClick={() => set('fundamentalRules', ex)}>{ex}</button>
+              ))}
+            </div>
+            <p className="mk-subtitle" style={{ marginTop: 6 }}>
+              Combinam por <strong>AND</strong> com as regras técnicas e os filtros do formulário.
+            </p>
+          </details>
         </div>
 
-        {fundamentalsStatus === 'not_configured' && (
-          <p className="mk-subtitle" style={{ marginTop: 0 }}>
-            Sem feed configurado. Defina <code>VITE_FUNDAMENTALS_ENDPOINT</code> (ver
-            {' '}DOCS/10_MODULES/market/02-fundamentals-feed.md). Até lá, regras de fundamentos
-            não retornam ativos.
-          </p>
-        )}
-        {fundamentalsStatus === 'offline' && (
-          <p className="mk-subtitle" style={{ marginTop: 0 }}>Feed de fundamentos indisponível; usando cache quando houver.</p>
-        )}
-
-        <RuleEditor
-          value={filters.fundamentalRules}
-          onChange={(v) => set('fundamentalRules', v)}
-          placeholder="ex: pe < 25 AND revenuegrowth > 10"
-          error={result.fundamentalRuleError ? `Erro na regra de fundamentos: ${result.fundamentalRuleError}` : null}
-          extraNumericFields={FUNDAMENTAL_FIELD_KEYS}
-          helpId="fundamentals-help"
-          ariaLabel="Regras de fundamentos e earnings"
-        />
-
-        <details className="mk-help" id="fundamentals-help">
-          <summary>Campos de fundamentos</summary>
-          <div className="mk-help-grid">
-            {FUNDAMENTAL_FIELDS.map((f) => (
-              <div className="mk-help-row" key={f.key}>
-                <span className="mk-help-key"><code>{f.key}</code></span>
-                <span>{f.label}{f.unit ? ` (${f.unit})` : ''} · {f.aliases.join(', ')}</span>
-              </div>
-            ))}
-          </div>
-          <h4>Exemplos (clique para usar)</h4>
-          <div className="mk-example-list">
-            {FUNDAMENTAL_RULE_EXAMPLES.map((ex) => (
-              <button key={ex} type="button" className="mk-example" onClick={() => set('fundamentalRules', ex)}>{ex}</button>
-            ))}
-          </div>
-          <p className="mk-subtitle" style={{ marginTop: 6 }}>
-            Combinam por <strong>AND</strong> com as regras técnicas e os filtros do formulário.
-          </p>
-        </details>
-      </section>
-
-      <details className="mk-help" style={{ marginBottom: 12 }}>
-        <summary>Campos personalizados (avançado)</summary>
-        <CustomFieldsPanel defs={customFields} compiled={compiledCustomFields} onChange={onCustomFieldsChange} />
+        <div className="mk-field" style={{ marginTop: 12 }}>
+          <span className="mk-field-label">Campos personalizados</span>
+          <CustomFieldsPanel defs={customFields} compiled={compiledCustomFields} onChange={onCustomFieldsChange} />
+        </div>
       </details>
-
-      <div className="mk-filters">
-        <label className="mk-field">
-          <span className="mk-field-label">Universo</span>
-          <select className="mk-select" value={filters.universe} onChange={(e) => set('universe', e.target.value as ScreenerFilters['universe'])}>
-            <option value="stocks">Ações (S&P-like)</option>
-            <option value="sectors">Setores (SPDR)</option>
-            <option value="baskets">Cestas (temas/fatores/ETF)</option>
-            <option value="all">Tudo (rastreado)</option>
-          </select>
-        </label>
-
-        <label className="mk-field">
-          <span className="mk-field-label">Setor</span>
-          <select className="mk-select" value={filters.sector} onChange={(e) => set('sector', e.target.value)}>
-            <option value="all">Todos</option>
-            {SECTORS.map((s) => (
-              <option key={s.id} value={s.id}>{s.label}</option>
-            ))}
-          </select>
-        </label>
-
-        <label className="mk-field">
-          <span className="mk-field-label">Direção</span>
-          <select className="mk-select" value={filters.direction} onChange={(e) => set('direction', e.target.value as ScreenerFilters['direction'])}>
-            <option value="all">Todas</option>
-            <option value="up">Em alta</option>
-            <option value="down">Em queda</option>
-          </select>
-        </label>
-
-        <label className="mk-field">
-          <span className="mk-field-label">Var. mín. (%)</span>
-          <input className="mk-input" type="number" inputMode="decimal" step="0.5" placeholder="ex: 2"
-            value={filters.minChangePct != null ? (filters.minChangePct * 100).toString() : ''}
-            onChange={(e) => { const v = numOrNull(e.target.value); set('minChangePct', v == null ? null : v / 100); }} />
-        </label>
-
-        <label className="mk-field">
-          <span className="mk-field-label">Var. máx. (%)</span>
-          <input className="mk-input" type="number" inputMode="decimal" step="0.5" placeholder="ex: -2"
-            value={filters.maxChangePct != null ? (filters.maxChangePct * 100).toString() : ''}
-            onChange={(e) => { const v = numOrNull(e.target.value); set('maxChangePct', v == null ? null : v / 100); }} />
-        </label>
-
-        <label className="mk-field">
-          <span className="mk-field-label">Preço mín.</span>
-          <input className="mk-input" type="number" inputMode="decimal" step="1" placeholder="ex: 10"
-            value={filters.minPrice != null ? String(filters.minPrice) : ''}
-            onChange={(e) => set('minPrice', numOrNull(e.target.value))} />
-        </label>
-
-        <label className="mk-field">
-          <span className="mk-field-label">Preço máx.</span>
-          <input className="mk-input" type="number" inputMode="decimal" step="1" placeholder="ex: 500"
-            value={filters.maxPrice != null ? String(filters.maxPrice) : ''}
-            onChange={(e) => set('maxPrice', numOrNull(e.target.value))} />
-        </label>
-
-        <label className="mk-field">
-          <span className="mk-field-label">Volume mín.</span>
-          <input className="mk-input" type="number" inputMode="numeric" step="100000" placeholder="ex: 1000000"
-            value={filters.minVolume != null ? String(filters.minVolume) : ''}
-            onChange={(e) => set('minVolume', numOrNull(e.target.value))} />
-        </label>
-
-        <label className="mk-field">
-          <span className="mk-field-label">Buscar</span>
-          <input className="mk-input" type="search" placeholder="símbolo ou nome"
-            value={filters.query} onChange={(e) => set('query', e.target.value)} />
-        </label>
-
-        <label className="mk-field">
-          <span className="mk-field-label">Limite</span>
-          <select className="mk-select" value={String(filters.limit)} onChange={(e) => set('limit', Number(e.target.value))}>
-            <option value="30">30</option>
-            <option value="60">60</option>
-            <option value="120">120</option>
-          </select>
-        </label>
-      </div>
-
-      <p className="mk-subtitle">
-        Universo rastreado: {result.withData} de {result.universeTotal} símbolos com dados · {result.matched} após filtros
-        {filters.rules.trim() && !result.ruleError ? ' · regra ativa' : ''}
-        {filters.fundamentalRules.trim() && !result.fundamentalRuleError ? ' · fundamentos ativos' : ''}.
-        {' '}Sem open/gap/RVOL no feed grátis.
-      </p>
 
       {result.rows.length === 0 ? (
         <div className="mk-empty">Nenhum ativo atende aos filtros.</div>

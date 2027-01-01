@@ -132,12 +132,6 @@ export default function MarketOverview({
         </div>
       )}
 
-      <div className="mk-note">
-        <strong>Environment</strong> = visão cross-asset do dia. Cada bloco é um grupo (índices,
-        setores, juros/crédito, câmbio, commodities, cripto). A cor é a variação do dia; a
-        sparkline mostra os últimos 5 dias.
-      </div>
-
       <div className="mk-kpis">
         <Kpi label="Regime de risco" value={risk.label} sub="ações + crédito + vol + dólar" color={riskColor} />
         <Kpi label="Ações em alta" value={`${(breadthPct * 100).toFixed(0)}%`} sub={`${summary.advancers} de ${summary.total} papéis`} color={breadthColor} />
@@ -200,10 +194,6 @@ export default function MarketOverview({
         })}
       </div>
 
-      <div className="mk-note">
-        Verde = alta no dia; vermelho = queda. Passe o mouse para ver detalhes. Para profundidade
-        setorial use <strong>Heatmap</strong>; para amplitude e rotação use <strong>Breadth</strong>.
-      </div>
     </div>
   );
 }

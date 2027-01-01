@@ -67,11 +67,6 @@ export default function MacroDashboard({
 
       {error && <div className="cmd-warn" role="alert">Feed indisponível ({error}). Mostrando cache quando houver.</div>}
 
-      <div className="mk-note">
-        <strong>Macro</strong> = o que está acontecendo agora. O pulso resume ações, vol, crédito,
-        dólar e juros; abaixo, os grupos mostram preço, variação e sparkline de 5 dias.
-      </div>
-
       <div className="mk-pulse">
         <span className={`mk-pulse-chip ${pulseClass}`}>
           {pulse.label} · {(pulse.score * 100).toFixed(0)}

@@ -359,16 +359,16 @@ export default function StrategiesPage() {
           </button>
         </div>
       </div>
-      <ModuleTabs module="trading" />
+      <ModuleTabs module="research" />
 
-      <section className="card sg-notice" aria-label="Como as métricas são calculadas">
-        <strong>Métricas calculadas, não promessas de edge</strong>
+      <details className="card sg-collapse">
+        <summary>Métricas calculadas, não promessas de edge</summary>
         <p>
           Win rate, Avg R, Profit Factor, expectancy e PnL vêm dos trades vinculados usando as fórmulas únicas do app
           (amostra &lt; {MIN_SAMPLE} aparece sinalizada). Estatísticas do catálogo são apenas rótulos de pesquisa.
           Os dados “reportados pela IA” ficam separados e não alteram os cálculos.
         </p>
-      </section>
+      </details>
 
       <div className="sg-stats" aria-label="Resumo">
         <div className="sg-stat"><span>Estratégias</span><strong>{totals.strategies}</strong></div>
@@ -646,8 +646,8 @@ export default function StrategiesPage() {
 
                 <div className="sg-card-footer">
                   <button type="button" className="sg-btn" onClick={() => navigate(`/strategy-research?strategy=${encodeURIComponent(strategy.id)}`)}>Coletar exemplos</button>
-                  <button type="button" className="sg-btn" onClick={() => navigate('/backtest-review')}>Revisar backtest</button>
-                  <button type="button" className="sg-btn" onClick={() => navigate('/automation')}>Automation</button>
+                  <button type="button" className="sg-btn" onClick={() => navigate('/research/backtests')}>Revisar backtest</button>
+                  <button type="button" className="sg-btn" onClick={() => navigate('/research/automation')}>Automação</button>
                   <button type="button" className="sg-btn" onClick={() => exportDossier(strategy)}>Pacote Agente IA</button>
                 </div>
               </article>

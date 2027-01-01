@@ -15,7 +15,6 @@ import {
   Activity,
   CalendarDays,
   Bell,
-  ShieldAlert,
   TrendingUp,
   LineChart,
   ListOrdered,
@@ -28,17 +27,14 @@ import {
   Sparkles,
   Tag,
   Globe2,
-  Timer,
   Percent,
-  Gauge,
   Search,
-  Bitcoin,
   Newspaper,
   FlaskConical,
 } from "lucide-react";
 
-/* Âncoras enxutas: Market absorve Macro + Crypto (sub-abas agrupadas) e Scanner
-   absorve Live — menos abas principais na sidebar. Resto é drill-down por abas.
+/* Navegação enxuta: Market absorve Macro/Crypto, Scanner fica só com o Screener
+   e Research ganha workspace próprio (estratégias, lab, backtests, automação, opções).
    Ver DOCS/00_VISAO/visao-produto.md + DOCS/10_MODULES/README.md. */
 export const MODULES = [
   {
@@ -56,20 +52,13 @@ export const MODULES = [
     icon: LineChart,
     dashboard: "/market",
     children: [
-      // Mercado (ex-âncora Market)
       { to: "/market", label: "Environment", icon: LineChart, end: true, keywords: "market mercado cross-asset índices setores juros câmbio commodities cripto painel" },
       { to: "/market/heatmap", label: "Heatmap", icon: LineChart, keywords: "heatmap mapa calor setores treemap etfs etf temas fatores" },
       { to: "/market/breadth", label: "Breadth", icon: Activity, keywords: "breadth amplitude avanços quedas distribuição volume setores temas fatores" },
       { to: "/market/movers", label: "Movers", icon: TrendingUp, keywords: "movers altas baixas volume movimentos incomuns" },
-      // Macro + Crypto (ex-âncoras Macro e Crypto) — agrupadas na mesma aba.
-      { to: "/macro", label: "Macro", icon: Globe2, group: "Macro", keywords: "macro dashboard regime cross-asset indices commodities cambio dolar cripto pulso alertas" },
-      { to: "/macro/news", label: "News", icon: Newspaper, keywords: "macro noticias news calendario manchetes importantes" },
-      { to: "/macro/session-tape", label: "Session tape", icon: Timer, keywords: "macro session tape intraday sessao tempo real tape" },
-      { to: "/macro/crypto", label: "Crypto", icon: Bitcoin, keywords: "macro cripto bitcoin ethereum solana majors" },
-      { to: "/macro/rates", label: "Rates & liquidity", icon: Percent, keywords: "macro juros rates liquidez treasury yields credito high yield" },
-      { to: "/macro/vol", label: "Vol regime", icon: Gauge, keywords: "macro volatilidade vix regime contango backwardation term structure" },
-      { to: "/macro/curves", label: "Curves", icon: LineChart, keywords: "macro curva juros yield curve spreads invertida 10y 2y 30y" },
-      { to: "/macro/events", label: "Events", icon: CalendarDays, keywords: "macro calendario economico eventos fomc cpi payroll" },
+      { to: "/macro", label: "Macro", icon: Globe2, keywords: "macro dashboard regime cross-asset indices commodities cambio dolar cripto pulso alertas" },
+      { to: "/macro/rates", label: "Juros & Vol", icon: Percent, keywords: "macro juros rates liquidez treasury yields credito curva yield curve spreads volatilidade vix contango backwardation" },
+      { to: "/macro/news", label: "Notícias", icon: Newspaper, keywords: "macro noticias news calendario manchetes importantes" },
     ],
   },
   {
@@ -78,11 +67,7 @@ export const MODULES = [
     icon: Search,
     dashboard: "/scanner",
     children: [
-      { to: "/scanner", label: "Screener", icon: Search, end: true, keywords: "scanner screener filtro universo variacao volume busca ordenar" },
-      // Live (ex-âncora Live) — mesma aba do Scanner.
-      { to: "/live", label: "Setupboard", icon: Zap, group: "Live", keywords: "live setupboard regime trend breadth vol credito juros dolar" },
-      { to: "/live/intraday-breadth", label: "Intraday breadth", icon: Activity, keywords: "live intraday breadth sessao acima open avancos quedas" },
-      { to: "/live/alerts", label: "Alerts", icon: Bell, keywords: "live alertas vol spike breadth thrust curva invertida credito" },
+      { to: "/scanner", label: "Screener", icon: Search, end: true, keywords: "scanner screener filtro universo variação volume busca ordenar" },
     ],
   },
   {
@@ -105,12 +90,21 @@ export const MODULES = [
       { to: "/trading", label: "Resumo", icon: Activity, end: true, keywords: "trading dashboard resumo" },
       { to: "/journal", label: "Journal", icon: BookOpen, keywords: "journal review heatmap desempenho analise" },
       { to: "/trades", label: "Trades", icon: ListOrdered, keywords: "trades lista tabela importar exportar csv editar excluir" },
-      { to: "/options", label: "Opções", icon: Sigma, keywords: "opções options chain gregas delta gamma theta vega payoff strike calls puts renda covered call analyzer" },
       { to: "/live-positions", label: "Positions & Orders", icon: TrendingUp, keywords: "posições abertas ordens live stoploss takeprofit fechar cancelar" },
-      { to: "/strategy-research", label: "Research Lab", icon: FlaskConical, keywords: "strategy research laboratório edge backtest setup estratégia pesquisa" },
-      { to: "/backtest-review", label: "Backtests", icon: LineChart, keywords: "backtest validação operações trades rr risco retorno gráfico estratégia revisar" },
-      { to: "/strategies", label: "Estratégias", icon: Target, keywords: "estratégias strategies cards winrate avg r profit factor expectancy edge robôs" },
-      { to: "/automation", label: "Automation", icon: Zap, keywords: "automação automation robôs robots bots python capital estratégia paper live operando" },
+    ],
+  },
+  {
+    id: "research",
+    label: "Research",
+    icon: FlaskConical,
+    dashboard: "/research",
+    children: [
+      { to: "/research", label: "Resumo", icon: FlaskConical, end: true, keywords: "research research lab estratégias robôs backtest automação opções visão geral" },
+      { to: "/research/strategies", label: "Estratégias", icon: Target, keywords: "estratégias strategies cards winrate avg r profit factor expectancy edge robôs" },
+      { to: "/research/lab", label: "Research Lab", icon: FlaskConical, keywords: "strategy research laboratório edge backtest setup estratégia pesquisa exemplos" },
+      { to: "/research/backtests", label: "Backtests", icon: LineChart, keywords: "backtest validação operações trades rr risco retorno gráfico estratégia revisar" },
+      { to: "/research/automation", label: "Automação", icon: Zap, keywords: "automação automation robôs robots bots python capital estratégia paper live operando" },
+      { to: "/research/options", label: "Opções", icon: Sigma, keywords: "opções options chain gregas delta gamma theta vega payoff strike calls puts renda covered call analyzer" },
     ],
   },
   {
@@ -161,9 +155,10 @@ export const MODULES = [
     icon: Settings,
     dashboard: "/settings",
     children: [
-      { to: "/settings", label: "Settings", icon: Settings, keywords: "configurações moeda backup" },
+      { to: "/settings", label: "Settings", icon: Settings, end: true, keywords: "configurações moeda conta sincronização nuvem" },
+      { to: "/settings/notificacoes", label: "Notificações", icon: Bell, keywords: "notificações push ações alertas regras resumo diário" },
       { to: "/gastos/categorias", label: "Categorias de gastos", icon: Tag, keywords: "categorias subcategorias ícones cores mesclar gastos" },
-      { to: "/quantower", label: "Quantower", icon: Zap, keywords: "sync bridge live" },
+      { to: "/quantower", label: "Quantower", icon: Zap, keywords: "sync bridge live conexões" },
       { to: "/import", label: "Dados Teste", icon: Database, keywords: "demo dados teste" },
     ],
   },

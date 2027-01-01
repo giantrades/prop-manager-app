@@ -287,11 +287,11 @@ export default function InvestmentsDashboardPage() {
               ) },
               { id: 'options', node: (
                 <div className="dash-section">
-                  <div className="dash-title"><span><Coins size={14} /> Renda de opções</span><NavLink className="dash-link" to="/options">opções →</NavLink></div>
+                  <div className="dash-title"><span><Coins size={14} /> Renda de opções</span><NavLink className="dash-link" to="/research/options">opções →</NavLink></div>
                   <OptionIncome />
                   <details style={{ marginTop: 12 }}>
                     <summary style={{ cursor: 'pointer', minHeight: 40, display: 'flex', alignItems: 'center', fontWeight: 600 }}>Detalhe: cobertura, yield e data-com</summary>
-                    <OptionIncomeDetail renderOptionsLink={(label) => <NavLink className="opx-btn small" to="/options">{label}</NavLink>} />
+                    <OptionIncomeDetail renderOptionsLink={(label) => <NavLink className="opx-btn small" to="/research/options">{label}</NavLink>} />
                   </details>
                 </div>
               ) },

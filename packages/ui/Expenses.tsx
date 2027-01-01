@@ -598,30 +598,6 @@ export default function Expenses({
     handleDelete(t);
   };
 
-  // I5 — exporta os lançamentos filtrados do mês em CSV.
-  const exportCsv = (): void => {
-    const esc = (v: string) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-    const head = ['data', 'tipo', 'categoria', 'estabelecimento', 'nota', 'conta', 'cartao', 'valor', 'status'].join(',');
-    const lines = monthTxs.map((t) => [
-      (t.date || '').slice(0, 10),
-      t.kind,
-      catById.get(categoryOf(t, cats) ?? 'outros')?.name ?? '',
-      t.merchant ?? '',
-      t.note ?? '',
-      accounts.find((a) => a.id === t.accountId)?.name ?? '',
-      t.card ?? '',
-      String(t.amount),
-      t.paid === false ? 'pendente' : 'pago',
-    ].map(esc).join(','));
-    const blob = new Blob([[head, ...lines].join('\n')], { type: 'text/csv;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `lancamentos-${key}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
-
   // A3/H10 — importa extrato (OFX/CSV/QIF): parse + preview com categoria editável + dedup.
   const importFileRef = React.useRef<HTMLInputElement | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
@@ -692,16 +668,45 @@ export default function Expenses({
     );
   }
 
-  const pieData = groups.map((g) => ({ name: catById.get(g.categoryId)?.name ?? g.categoryId, value: g.total, color: catById.get(g.categoryId)?.color ?? 'gray' }));
-  const barData = series.map((s) => ({
-    ym: s.ym.slice(5, 7) + '/' + s.ym.slice(2, 4),
-    Receitas: s.income,
-    Despesas: s.expenses,
-    Saldo: s.balance,
-  }));
-
   const hasFilter = q.trim() !== '' || catFilter !== '' || typeFilter !== 'all'
     || !!(adv.accountId || adv.cardId || adv.tag || adv.min || adv.max || adv.status !== 'all');
+  const activeFilterCount = [catFilter, adv.accountId, adv.cardId, adv.tag, adv.min, adv.max, adv.status !== 'all' ? '1' : '']
+    .filter(Boolean).length;
+  const editingTx = editingId ? txs.find((x) => x.id === editingId) : null;
+
+  const dateLabel = (day) => {
+    const d = new Date(`${day}T12:00:00`);
+    if (Number.isNaN(d.getTime())) return day;
+    const wd = d.toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', '');
+    return `${wd} · ${day.slice(8, 10)}/${day.slice(5, 7)}`;
+  };
+
+  const clearFilters = () => {
+    setTypeFilter('all');
+    setCatFilter('');
+    setQ('');
+    setAdv({ accountId: '', cardId: '', status: 'all', tag: '', min: '', max: '' });
+  };
+
+  const renderBill = (b) => {
+    const cat = catById.get(categoryOf(b.tx, cats) ?? 'outros');
+    const isIncome = b.tx.kind !== 'expense';
+    return (
+      <div key={b.tx.id} className={`ex-bill${b.overdue ? ' late' : ''}`}>
+        <CatIcon name={isIncome ? 'Gift' : (cat?.icon ?? 'Tag')} color={isIncome ? 'green' : (cat?.color ?? 'gray')} size={16} />
+        <div className="ex-bill-main">
+          <span className="ex-bill-name">{b.tx.note || cat?.name || 'Lançamento'}</span>
+          <span className="ex-bill-due">
+            vence {b.dueDate || b.tx.date.slice(0, 10)}{b.overdue ? ' · atrasado' : ''}
+          </span>
+        </div>
+        <span className={`ex-bill-amount ${isIncome ? 'ex-pos-t' : 'ex-neg-t'}`}>{fmtMoney(Math.abs(b.tx.amount), currency)}</span>
+        <button className="ex-btn ex-btn-sm ex-btn-primary" onClick={() => onUpdate?.(b.tx.id, { paid: true })}>
+          {isIncome ? 'Receber' : 'Pagar'}
+        </button>
+      </div>
+    );
+  };
 
   return (
     <div className={`ex-root${hasFilter ? ' ex-filtering' : ''}`}>
@@ -738,7 +743,7 @@ export default function Expenses({
         )}
       </div>
 
-      {/* H3 — Lançamento rápido (≤3 toques): valor → categoria → Salvar. */}
+      {/* Lançamento rápido (≤3 toques) */}
       {onAdd && (
         <QuickAddExpense
           categories={cats}
@@ -748,8 +753,9 @@ export default function Expenses({
         />
       )}
 
-      {/* Filtros + ações (uma toolbar só; quebra sozinha em telas estreitas) */}
-      <div className="ex-toolbar">        <div className="ex-monthnav">
+      {/* Barra principal: mês, tipo, busca, filtros e novo */}
+      <div className="ex-bar">
+        <div className="ex-monthnav">
           <button className="ex-btn ex-btn-ghost ex-btn-sm" aria-label="Mês anterior" onClick={() => goMonth(-1)}>‹</button>
           <span className="ex-month">{MONTHS_PT[ym.month - 1]}/{ym.year}</span>
           <button className="ex-btn ex-btn-ghost ex-btn-sm" aria-label="Próximo mês" onClick={() => goMonth(1)}>›</button>
@@ -759,12 +765,6 @@ export default function Expenses({
             <button key={v} className={`ex-chip${typeFilter === v ? ' active' : ''}`} onClick={() => setTypeFilter(v)}>{l}</button>
           ))}
         </div>
-        <select className="ex-input ex-catfilter" value={catFilter} onChange={(e) => setCatFilter(e.target.value)} aria-label="Filtrar por categoria">
-          <option value="">Todas as categorias</option>
-          {cats.map((c) => (
-            <option key={c.id} value={c.id}>{c.name}</option>
-          ))}
-        </select>
         <input
           className="ex-input ex-search"
           type="search"
@@ -773,17 +773,34 @@ export default function Expenses({
           placeholder="Buscar lançamento…"
           aria-label="Buscar lançamento por nota ou categoria"
         />
-        <button className={`ex-btn ex-btn-ghost${showAdv ? ' ex-btn-on' : ''}`} aria-pressed={showAdv} onClick={() => setShowAdv((s) => !s)}>Filtros</button>
-        <button className="ex-btn ex-btn-ghost" onClick={() => setShowTransfer(true)}>Transferir</button>
-        <button className="ex-btn ex-btn-ghost" onClick={() => importFileRef.current?.click()}>Importar extrato/PDF/foto</button>
-        <button className="ex-btn ex-btn-ghost" onClick={exportCsv}>Exportar CSV</button>
+        <button
+          className={`ex-btn ex-btn-ghost${showAdv ? ' ex-btn-on' : ''}`}
+          aria-pressed={showAdv}
+          onClick={() => setShowAdv((s) => !s)}
+        >
+          Filtros{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}
+        </button>
         <span className="ex-toolbar-spacer" />
         <button className="ex-btn ex-btn-primary" onClick={startAdd}><Plus size={16} /> Novo</button>
       </div>
 
-      {/* I5 — filtros avançados */}
+      {/* Ações secundárias recolhidas */}
+      <details className="ex-more">
+        <summary>Mais ações</summary>
+        <div className="ex-more-row">
+          <button className="ex-btn ex-btn-ghost ex-btn-sm" onClick={() => setShowTransfer(true)}>Transferir entre contas</button>
+          <button className="ex-btn ex-btn-ghost ex-btn-sm" onClick={() => importFileRef.current?.click()}>Importar extrato/PDF/foto</button>
+        </div>
+      </details>
+
       {showAdv && (
         <div className="ex-adv">
+          <label className="ex-field"><span>Categoria</span>
+            <select className="ex-input" value={catFilter} onChange={(e) => setCatFilter(e.target.value)} aria-label="Filtrar por categoria">
+              <option value="">Todas</option>
+              {cats.map((c) => (<option key={c.id} value={c.id}>{c.name}</option>))}
+            </select>
+          </label>
           <label className="ex-field"><span>Conta</span>
             <select className="ex-input" value={adv.accountId} onChange={(e) => setAdv((s) => ({ ...s, accountId: e.target.value }))} aria-label="Filtrar por conta">
               <option value="">Todas</option>
@@ -815,76 +832,20 @@ export default function Expenses({
         </div>
       )}
 
-      {/* Cabeçalho de resultados (só quando há filtro ativo) */}
       {hasFilter && (
         <div className="ex-results-head">
           <span className="ex-section-title">Resultados · {monthTxs.length}</span>
-          <button className="ex-btn ex-btn-ghost ex-btn-sm" onClick={() => { setTypeFilter('all'); setCatFilter(''); setQ(''); setAdv({ accountId: '', cardId: '', status: 'all', tag: '', min: '', max: '' }); }}>Limpar filtros</button>
+          <button className="ex-btn ex-btn-ghost ex-btn-sm" onClick={clearFilters}>Limpar filtros</button>
         </div>
       )}
 
-      {/* D1 — Contas a pagar / a receber */}
-      {bills.length > 0 && (
-        <div className="ex-bills ex-secondary" role="region" aria-label="Contas a pagar e a receber">
-          <div className="ex-bills-head">
-            <span className="ex-section-title">Contas a pagar / receber</span>
-            <span className="ex-bills-sum">
-              {billSummary.payable > 0 && <span className="ex-neg-t">a pagar {fmtMoney(billSummary.payable, currency)}</span>}
-              {billSummary.receivable > 0 && <span className="ex-pos-t">a receber {fmtMoney(billSummary.receivable, currency)}</span>}
-              {billSummary.overdue > 0 && <span className="ex-badge-late">{billSummary.overdue} atrasada(s)</span>}
-            </span>
-          </div>
-          {bills.slice(0, 8).map((b) => {
-            const cat = catById.get(categoryOf(b.tx, cats) ?? 'outros');
-            const isIncome = b.tx.kind !== 'expense';
-            return (
-              <div key={b.tx.id} className={`ex-bill${b.overdue ? ' late' : ''}`}>
-                <CatIcon name={isIncome ? 'Gift' : (cat?.icon ?? 'Tag')} color={isIncome ? 'green' : (cat?.color ?? 'gray')} size={16} />
-                <div className="ex-bill-main">
-                  <span className="ex-bill-name">{b.tx.note || cat?.name || 'Lançamento'}</span>
-                  <span className="ex-bill-due">vence {b.dueDate || b.tx.date.slice(0, 10)}{b.overdue ? ' · atrasado' : ''}</span>
-                </div>
-                <span className={`ex-bill-amount ${isIncome ? 'ex-pos-t' : 'ex-neg-t'}`}>{fmtMoney(Math.abs(b.tx.amount), currency)}</span>
-                <button className="ex-btn ex-btn-sm ex-btn-primary" onClick={() => onUpdate?.(b.tx.id, { paid: true })}>{isIncome ? 'Receber' : 'Pagar'}</button>
-              </div>
-            );
-          })}
-        </div>
-      )}
-      {/* H9 — Próximas a vencer (15 dias) */}
-      {upcoming.length > 0 && (
-        <div className="ex-section ex-secondary" role="region" aria-label="Próximas contas a vencer">
-          <div className="ex-section-head">
-            <span className="ex-section-title">Próximas a vencer (15 dias)</span>
-            <span className="ex-bills-sum">
-              {upcomingSum.payable > 0 && <span className="ex-neg-t">a pagar {fmtMoney(upcomingSum.payable, currency)}</span>}
-              {upcomingSum.receivable > 0 && <span className="ex-pos-t">a receber {fmtMoney(upcomingSum.receivable, currency)}</span>}
-            </span>
-          </div>
-          {upcoming.map((b) => {
-            const isIncome = b.tx.kind !== 'expense';
-            const cat = catById.get(categoryOf(b.tx, cats) ?? 'outros');
-            return (
-              <div key={`${b.tx.id}-${b.dueDate}`} className={`ex-bill${b.overdue ? ' late' : ''}`}>
-                <CatIcon name={isIncome ? 'Gift' : (cat?.icon ?? 'Tag')} color={isIncome ? 'green' : (cat?.color ?? 'gray')} size={16} />
-                <div className="ex-bill-main">
-                  <span className="ex-bill-name">{b.tx.note || cat?.name || 'Lançamento'}{b.source === 'recurring' ? ' · recorrente' : ''}</span>
-                  <span className="ex-bill-due">{b.dueDate}{b.overdue ? ` · ${Math.abs(b.days)}d atrasado` : b.days === 0 ? ' · hoje' : ` · em ${b.days}d`}</span>
-                </div>
-                <span className={`ex-bill-amount ${isIncome ? 'ex-pos-t' : 'ex-neg-t'}`}>{fmtMoney(Math.abs(b.tx.amount), currency)}</span>
-                <button className="ex-btn ex-btn-sm ex-btn-primary" onClick={() => onUpdate?.(b.tx.id, { paid: true })}>{isIncome ? 'Receber' : 'Pagar'}</button>
-              </div>
-            );
-          })}
-        </div>
-      )}
       <input
         ref={importFileRef} type="file" accept=".ofx,.csv,.txt,.qif,.pdf,image/*" style={{ display: 'none' }}
         onChange={(e) => { handleImportFile(e.target.files?.[0]); e.target.value = ''; }} aria-label="Importar extrato OFX ou CSV"
       />
       {importError && <div className="ex-hint" role="alert">⚠️ {importError}</div>}
       {ocrBusy && <div className="ex-hint ex-ocr-busy" role="status">🔎 {ocrBusy} <span className="ex-hint">(roda no seu aparelho)</span></div>}
-      {/* H10 — mapeamento de coluna quando a auto-detecção falha */}
+
       {importMapping && (
         <div className="ex-section" role="dialog" aria-label="Mapear colunas do extrato">
           <div className="ex-section-title">Mapear colunas ({importMapping.headers.length} colunas)</div>
@@ -912,13 +873,13 @@ export default function Expenses({
           </div>
         </div>
       )}
+
       {importPreview && (
         <div className="ex-section" role="dialog" aria-label="Prévia da importação">
           <div className="ex-section-title">
             Prévia — {importPreview.entries.length} lançamentos
             {importPreview.skipped > 0 && ` (${importPreview.skipped} duplicatas puladas)`}
           </div>
-          {/* Fase 1 — conferência do documento (checksum com os totais declarados) */}
           {pdfState && (
             <div className={`ex-recon${pdfState.reconcile.checks.length === 0 ? '' : pdfState.reconcile.ok ? ' ok' : ' fail'}`} role="status">
               <div className="ex-recon-head">
@@ -951,7 +912,6 @@ export default function Expenses({
               )}
             </div>
           )}
-          {/* H10 — conta e moeda do lote */}
           <div className="ex-form-row">
             <label className="ex-field"><span>Conta do extrato</span>
               <select className="ex-input" value={importAccountId} onChange={(e) => setImportAccountId(e.target.value)} aria-label="Conta do extrato">
@@ -1001,7 +961,6 @@ export default function Expenses({
               onClick={() => {
                 if (!importPreview) return;
                 try { localStorage.setItem('expense:import-account', importAccountId); } catch { /* noop */ }
-                // Fase 3 — aprende só as correções de categoria + o banco (se o perfil foi trocado).
                 const learn = correctionsToLearn(importPreview.entries);
                 const kw = pdfState && pdfState.profileId !== pdfState.detectedProfileId ? guessBankKeyword(pdfState.lines) : null;
                 const learnBank = kw && pdfState ? { keyword: kw, profileId: pdfState.profileId } : null;
@@ -1033,7 +992,6 @@ export default function Expenses({
         </div>
       )}
 
-      {/* I1 — escopo da série de parcelas */}
       {seriesDialog && (
         <div className="ex-overlay" onClick={() => setSeriesDialog(null)}>
           <div className="ex-sheet ex-sheet-sm" role="dialog" aria-modal="true" aria-label="Parcelas" onClick={(e) => e.stopPropagation()}>
@@ -1088,167 +1046,263 @@ export default function Expenses({
         </div>
       )}
 
-      {/* A1 — candidatas a recorrente (mesma categoria+valor em 3+ meses) */}
       {candidates.length > 0 && (
-        <div className="ex-section ex-secondary">
-          <div className="ex-section-title">Pode ser recorrente?</div>
+        <details className="ex-section ex-secondary ex-more-inline">
+          <summary>Pode ser recorrente? ({candidates.length})</summary>
           {candidates.map((c) => (
             <div key={`${c.categoryId}-${c.amount}`} className="ex-recur-row">
               <span>{catById.get(c.categoryId)?.name ?? c.categoryId} • {fmtMoney(c.amount, currency)} • {c.count} meses</span>
               <button className="ex-btn ex-btn-sm" onClick={() => onMakeRecurring?.(c.sampleId, c.day)}>Tornar recorrente</button>
             </div>
           ))}
+        </details>
+      )}
+
+      {/* Pendências (contas a pagar / receber) */}
+      {bills.length > 0 && (
+        <div className="ex-section ex-secondary" role="region" aria-label="Pendências">
+          <div className="ex-section-head">
+            <span className="ex-section-title">Pendências</span>
+            <span className="ex-bills-sum">
+              {billSummary.payable > 0 && <span className="ex-neg-t">a pagar {fmtMoney(billSummary.payable, currency)}</span>}
+              {billSummary.receivable > 0 && <span className="ex-pos-t">a receber {fmtMoney(billSummary.receivable, currency)}</span>}
+              {billSummary.overdue > 0 && <span className="ex-badge-late">{billSummary.overdue} atrasada(s)</span>}
+            </span>
+          </div>
+          {bills.slice(0, 4).map(renderBill)}
+          {bills.length > 4 && (
+            <details className="ex-more-inline">
+              <summary>Ver todas ({bills.length})</summary>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 8 }}>
+                {bills.slice(4).map(renderBill)}
+              </div>
+            </details>
+          )}
         </div>
       )}
 
-      {/* Form add/edit — bottom sheet */}
+      {/* Extrato do mês — lista única agrupada por dia, estilo Mobills */}
+      <div className="ex-section ex-list ex-ledger">
+        <div className="ex-section-head">
+          <span className="ex-section-title">Lançamentos</span>
+          <span className="ex-count">{monthTxs.length} no mês</span>
+        </div>
+        {monthTxs.length === 0 ? (
+          <div className="ex-empty" role="status">
+            {hasFilter ? 'Nenhum lançamento encontrado com esses filtros.' : 'Nenhum lançamento neste mês.'}
+          </div>
+        ) : (
+          dayGroups.map((d) => (
+            <div key={d.day} className="ex-day">
+              <div className="ex-day-head">
+                <span className="ex-day-date">{dateLabel(d.day)}</span>
+                <span className={`ex-day-total ${d.total >= 0 ? 'ex-pos-t' : 'ex-neg-t'}`}>{fmtMoney(d.total, currency)}</span>
+              </div>
+              <div className="ex-day-items">
+                {d.items.map((t) => {
+                  const isTransfer = t.kind === 'transfer';
+                  const income = Object.prototype.hasOwnProperty.call(INCOME_META, t.kind);
+                  const incomeMeta = income ? INCOME_META[t.kind] : { label: 'Transferência', icon: 'Wallet', color: 'gray' };
+                  const c = catById.get(categoryOf(t, cats) ?? 'outros') ?? { name: 'Lançamento', icon: 'Tag', color: 'gray' };
+                  const title = t.note || t.merchant || (income ? incomeMeta.label : isTransfer ? 'Transferência' : c.name);
+                  const parts = [];
+                  if (income) parts.push(incomeMeta.label);
+                  else if (isTransfer) parts.push('Transferência');
+                  else if (title !== c.name) parts.push(c.name);
+                  if (t.merchant && title !== t.merchant) parts.push(t.merchant);
+                  const acct = accounts.find((a) => a.id === t.accountId)?.name;
+                  if (acct) parts.push(acct);
+                  if (t.card) parts.push(t.card);
+                  if (t.installments) parts.push(`${t.installments.n}/${t.installments.of}`);
+                  if (t.tags?.length) parts.push(t.tags.join(', '));
+                  const display = income || isTransfer ? incomeMeta : c;
+                  return (
+                    <TxRow
+                      key={t.id}
+                      t={t}
+                      currency={currency}
+                      title={title}
+                      subtitle={parts.join(' · ')}
+                      icon={display.icon}
+                      color={display.color}
+                      onEdit={() => startEdit(t)}
+                      onPay={t.paid === false && onUpdate && !isTransfer ? () => onUpdate(t.id, { paid: true }) : null}
+                    />
+                  );
+                })}
+              </div>
+            </div>
+          ))
+        )}
+      </div>
+
+      {/* Folha de lançamento (novo/editar) */}
       {showForm && (
         <div className="ex-overlay" onClick={() => { setShowForm(false); setEditingId(null); }}>
           <div className="ex-sheet" role="dialog" aria-modal="true" aria-label={editingId ? 'Editar lançamento' : 'Novo lançamento'} onClick={(e) => e.stopPropagation()}>
-          <div className="ex-sheet-head">
-            <span className="ex-sheet-title"><Receipt size={16} /> {editingId ? 'Editar lançamento' : 'Novo lançamento'}</span>
-            <button className="ex-mini" onClick={() => { setShowForm(false); setEditingId(null); }} aria-label="Fechar">✕</button>
-          </div>
-          <div className="ex-form">
-          <div className="ex-typefilter" role="group" aria-label="Tipo de lançamento">
-            {[['expense', 'Gasto'], ['income', 'Ganho']].map(([v, l]) => (
-              <button key={v} className={`ex-chip${form.type === v ? ' active' : ''}`} onClick={() => setF('type', v)}>{l}</button>
-            ))}
-          </div>
-          <div className="ex-form-row">
-            {form.type === 'expense' ? (
-              <label className="ex-field"><span>Categoria / subcategoria</span>
-                <select className="ex-input" value={form.category} onChange={(e) => setF('category', e.target.value)} aria-label="Categoria">
-                  {cats.filter((c) => !c.parent).map((p) => {
-                    const subs = subcategoriesOf(cats, p.id);
-                    if (subs.length === 0) return <option key={p.id} value={p.id}>{p.name}</option>;
-                    return (
-                      <optgroup key={p.id} label={p.name}>
-                        <option value={p.id}>{p.name}</option>
-                        {subs.map((s) => (<option key={s.id} value={s.id}>{`↳ ${s.name}`}</option>))}
-                      </optgroup>
-                    );
-                  })}
-                </select>
-              </label>
-            ) : (
-              <label className="ex-field"><span>Tipo de ganho</span>
-                <select className="ex-input" value="income" disabled aria-label="Tipo de ganho">
-                  <option value="income">Ganho (salário/outros)</option>
-                </select>
-              </label>
-            )}
-            <label className="ex-field"><span>Conta</span>
-              <select className="ex-input" value={form.accountId} onChange={(e) => setF('accountId', e.target.value)} aria-label="Conta">
-                <option value="">—</option>
-                {accounts.map((a) => (<option key={a.id} value={a.id}>{a.name}</option>))}
-              </select>
-            </label>
-          </div>
-          <div className="ex-form-row">
-            <label className="ex-field"><span>Valor {parseAmount(form.amount) != null && form.amount.trim() !== '' ? `= ${fmtMoney(parseAmount(form.amount) as number, currency)}` : '(aceita 1.234,56 ou 12*3)'}</span>
-              <input className="ex-input" type="text" inputMode="decimal" value={form.amount} onChange={(e) => setF('amount', e.target.value)} placeholder="0,00" aria-label="Valor" />
-            </label>
-            <label className="ex-field"><span>Data</span>
-              <input className="ex-input" type="datetime-local" value={form.date} onChange={(e) => setF('date', e.target.value)} aria-label="Data" />
-            </label>
-          </div>
-          <label className="ex-field"><span>Nota</span>
-            <input className="ex-input" type="text" value={form.note} onChange={(e) => setF('note', e.target.value)} placeholder="Ex.: aluguel" aria-label="Nota" />
-          </label>
-          <div className="ex-form-row">
-            <label className="ex-field"><span>Estabelecimento</span>
-              <input className="ex-input" type="text" value={form.merchant} onChange={(e) => setF('merchant', e.target.value)} placeholder="Ex.: iFood, Uber" aria-label="Estabelecimento" />
-            </label>
-            <label className="ex-field"><span>Tags</span>
-              <input className="ex-input" type="text" value={form.tags} onChange={(e) => setF('tags', e.target.value)} placeholder="viagem, trabalho (separe por vírgula)" aria-label="Tags" />
-            </label>
-          </div>
-          <label className="ex-field"><span>Cartão (fatura)</span>
-            {cards.length > 0 ? (
-              <select
-                className="ex-input"
-                value={form.cardId || ''}
-                onChange={(e) => {
-                  const c = cards.find((x) => x.id === e.target.value);
-                  setForm((p) => ({ ...p, cardId: c?.id ?? '', card: c?.name ?? '' }));
-                }}
-                aria-label="Cartão"
-              >
-                <option value="">Sem cartão</option>
-                {cards.map((c) => (
-                  <option key={c.id} value={c.id}>{c.name}{c.closingDay ? ` · fecha ${c.closingDay}` : ''}</option>
-                ))}
-              </select>
-            ) : (
-              <input className="ex-input" type="text" value={form.card} onChange={(e) => setF('card', e.target.value)} placeholder="Ex.: Nubank (cadastre em Settings p/ vincular)" aria-label="Cartão" />
-            )}
-          </label>
-          <label className="ex-check">
-            <input type="checkbox" checked={form.paid} onChange={(e) => setF('paid', e.target.checked)} />
-            {form.type === 'expense' ? 'Já pago' : 'Já recebido'}
-          </label>
-          {!form.paid && (
-            <label className="ex-field"><span>Vencimento</span>
-              <input className="ex-input" type="date" value={form.dueDate} onChange={(e) => setF('dueDate', e.target.value)} aria-label="Vencimento" />
-            </label>
-          )}
-          {form.type === 'expense' && !editingId && (
-            <label className="ex-field"><span>Parcelar em (2–48x)</span>
-              <input
-                className="ex-input" type="number" min="2" max="48" value={form.installmentCount}
-                onChange={(e) => setF('installmentCount', e.target.value)}
-                placeholder="À vista" aria-label="Número de parcelas"
-              />
-            </label>
-          )}
-          <label className="ex-field"><span>Anexos (foto/recibo, máx 300KB)</span>
-            <input className="ex-input" type="file" accept="image/*,.pdf" onChange={(e) => { handleAttach(e.target.files?.[0]); e.target.value = ''; }} aria-label="Anexar comprovante" />
-          </label>
-          {attachError && <div className="ex-hint" role="alert">⚠️ {attachError}</div>}
-          {Object.keys(form.attachments ?? {}).length > 0 && (
-            <div className="ex-attach-list">
-              {Object.keys(form.attachments).map((name) => {
-                const dataUrl = form.attachments[name]?.dataUrl;
-                const isImg = typeof dataUrl === 'string' && dataUrl.startsWith('data:image');
-                return (
-                  <div key={name} className="ex-attach-item">
-                    {isImg ? <img className="ex-thumb" src={dataUrl} alt={name} /> : <span className="ex-attach-name">{name}</span>}
-                    <button className="ex-btn ex-btn-sm ex-btn-ghost" onClick={() => removeAttach(name)} aria-label={`Remover ${name}`}>x</button>
-                  </div>
-                );
-              })}
+            <div className="ex-sheet-head">
+              <span className="ex-sheet-title"><Receipt size={16} /> {editingId ? 'Editar lançamento' : 'Novo lançamento'}</span>
+              <button className="ex-mini" onClick={() => { setShowForm(false); setEditingId(null); }} aria-label="Fechar">✕</button>
             </div>
-          )}
-          {form.type === 'expense' && !editingId && (
-            <>
-              <label className="ex-check"><input type="checkbox" checked={form.recur} onChange={(e) => setF('recur', e.target.checked)} /> Repetir (dia
-                <input className="ex-input ex-day" type="number" min={1} max={28} value={form.recurDay} onChange={(e) => setF('recurDay', e.target.value)} aria-label="Dia da recorrência" />)
-              </label>
-              {form.recur && (
-                <label className="ex-field"><span>Frequência</span>
-                  <select className="ex-input" value={form.recurEvery} onChange={(e) => setF('recurEvery', e.target.value)} aria-label="Intervalo da recorrência">
-                    <option value={1}>Todo mês</option>
-                    <option value={2}>A cada 2 meses</option>
-                    <option value={3}>Trimestral</option>
-                    <option value={6}>Semestral</option>
-                    <option value={12}>Anual</option>
+            <div className="ex-form">
+              <div className="ex-typefilter" role="group" aria-label="Tipo de lançamento">
+                {[['expense', 'Gasto'], ['income', 'Ganho']].map(([v, l]) => (
+                  <button type="button" key={v} className={`ex-chip${form.type === v ? ' active' : ''}`} onClick={() => setF('type', v)}>{l}</button>
+                ))}
+              </div>
+              <div className="ex-form-row">
+                {form.type === 'expense' ? (
+                  <label className="ex-field"><span>Categoria / subcategoria</span>
+                    <select className="ex-input" value={form.category} onChange={(e) => setF('category', e.target.value)} aria-label="Categoria">
+                      {cats.filter((c) => !c.parent).map((p) => {
+                        const subs = subcategoriesOf(cats, p.id);
+                        if (subs.length === 0) return <option key={p.id} value={p.id}>{p.name}</option>;
+                        return (
+                          <optgroup key={p.id} label={p.name}>
+                            <option value={p.id}>{p.name}</option>
+                            {subs.map((s) => (<option key={s.id} value={s.id}>{`↳ ${s.name}`}</option>))}
+                          </optgroup>
+                        );
+                      })}
+                    </select>
+                  </label>
+                ) : (
+                  <label className="ex-field"><span>Tipo de ganho</span>
+                    <select className="ex-input" value="income" disabled aria-label="Tipo de ganho">
+                      <option value="income">Ganho (salário/outros)</option>
+                    </select>
+                  </label>
+                )}
+                <label className="ex-field"><span>Conta</span>
+                  <select className="ex-input" value={form.accountId} onChange={(e) => setF('accountId', e.target.value)} aria-label="Conta">
+                    <option value="">—</option>
+                    {accounts.map((a) => (<option key={a.id} value={a.id}>{a.name}</option>))}
                   </select>
                 </label>
+              </div>
+              <div className="ex-form-row">
+                <label className="ex-field"><span>Valor {parseAmount(form.amount) != null && form.amount.trim() !== '' ? `= ${fmtMoney(parseAmount(form.amount) as number, currency)}` : '(aceita 1.234,56 ou 12*3)'}</span>
+                  <input className="ex-input" type="text" inputMode="decimal" value={form.amount} onChange={(e) => setF('amount', e.target.value)} placeholder="0,00" aria-label="Valor" />
+                </label>
+                <label className="ex-field"><span>Data</span>
+                  <input className="ex-input" type="datetime-local" value={form.date} onChange={(e) => setF('date', e.target.value)} aria-label="Data" />
+                </label>
+              </div>
+              <label className="ex-field"><span>Nota</span>
+                <input className="ex-input" type="text" value={form.note} onChange={(e) => setF('note', e.target.value)} placeholder="Ex.: aluguel" aria-label="Nota" />
+              </label>
+              <label className="ex-check">
+                <input type="checkbox" checked={form.paid} onChange={(e) => setF('paid', e.target.checked)} />
+                {form.type === 'expense' ? 'Já pago' : 'Já recebido'}
+              </label>
+              {!form.paid && (
+                <label className="ex-field"><span>Vencimento</span>
+                  <input className="ex-input" type="date" value={form.dueDate} onChange={(e) => setF('dueDate', e.target.value)} aria-label="Vencimento" />
+                </label>
               )}
-            </>
-          )}
-          <div className="ex-form-row">
-            <button className="ex-btn ex-btn-primary" onClick={handleSave} disabled={!form.amount || !form.accountId}>{editingId ? 'Salvar' : 'Adicionar'}</button>
-            <button className="ex-btn ex-btn-ghost" onClick={() => { setShowForm(false); setEditingId(null); }}>Cancelar</button>
-          </div>
-          {accounts.length === 0 && <div className="ex-hint">Crie uma conta (Wallets) para lançar.</div>}
-          </div>
+
+              <details className="ex-form-more">
+                <summary>Mais opções (estabelecimento, cartão, parcelas, recorrência, anexo)</summary>
+                <div className="ex-form-more-body">
+                  <div className="ex-form-row">
+                    <label className="ex-field"><span>Estabelecimento</span>
+                      <input className="ex-input" type="text" value={form.merchant} onChange={(e) => setF('merchant', e.target.value)} placeholder="Ex.: iFood, Uber" aria-label="Estabelecimento" />
+                    </label>
+                    <label className="ex-field"><span>Tags</span>
+                      <input className="ex-input" type="text" value={form.tags} onChange={(e) => setF('tags', e.target.value)} placeholder="viagem, trabalho (vírgula)" aria-label="Tags" />
+                    </label>
+                  </div>
+                  <label className="ex-field"><span>Cartão (fatura)</span>
+                    {cards.length > 0 ? (
+                      <select
+                        className="ex-input"
+                        value={form.cardId || ''}
+                        onChange={(e) => {
+                          const c = cards.find((x) => x.id === e.target.value);
+                          setForm((p) => ({ ...p, cardId: c?.id ?? '', card: c?.name ?? '' }));
+                        }}
+                        aria-label="Cartão"
+                      >
+                        <option value="">Sem cartão</option>
+                        {cards.map((c) => (
+                          <option key={c.id} value={c.id}>{c.name}{c.closingDay ? ` · fecha ${c.closingDay}` : ''}</option>
+                        ))}
+                      </select>
+                    ) : (
+                      <input className="ex-input" type="text" value={form.card} onChange={(e) => setF('card', e.target.value)} placeholder="Ex.: Nubank" aria-label="Cartão" />
+                    )}
+                  </label>
+                  {form.type === 'expense' && !editingId && (
+                    <>
+                      <label className="ex-field"><span>Parcelar em (2–48x)</span>
+                        <input
+                          className="ex-input" type="number" min="2" max="48" value={form.installmentCount}
+                          onChange={(e) => setF('installmentCount', e.target.value)}
+                          placeholder="À vista" aria-label="Número de parcelas"
+                        />
+                      </label>
+                      <label className="ex-check"><input type="checkbox" checked={form.recur} onChange={(e) => setF('recur', e.target.checked)} /> Repetir todo mês no dia
+                        <input className="ex-input ex-day" type="number" min={1} max={28} value={form.recurDay} onChange={(e) => setF('recurDay', e.target.value)} aria-label="Dia da recorrência" />
+                      </label>
+                      {form.recur && (
+                        <label className="ex-field"><span>Frequência</span>
+                          <select className="ex-input" value={form.recurEvery} onChange={(e) => setF('recurEvery', e.target.value)} aria-label="Intervalo da recorrência">
+                            <option value={1}>Todo mês</option>
+                            <option value={2}>A cada 2 meses</option>
+                            <option value={3}>Trimestral</option>
+                            <option value={6}>Semestral</option>
+                            <option value={12}>Anual</option>
+                          </select>
+                        </label>
+                      )}
+                    </>
+                  )}
+                  <label className="ex-field"><span>Anexos (foto/recibo, máx 300KB)</span>
+                    <input className="ex-input" type="file" accept="image/*,.pdf" onChange={(e) => { handleAttach(e.target.files?.[0]); e.target.value = ''; }} aria-label="Anexar comprovante" />
+                  </label>
+                  {attachError && <div className="ex-hint" role="alert">⚠️ {attachError}</div>}
+                  {Object.keys(form.attachments ?? {}).length > 0 && (
+                    <div className="ex-attach-list">
+                      {Object.keys(form.attachments).map((name) => {
+                        const dataUrl = form.attachments[name]?.dataUrl;
+                        const isImg = typeof dataUrl === 'string' && dataUrl.startsWith('data:image');
+                        return (
+                          <div key={name} className="ex-attach-item">
+                            {isImg ? <img className="ex-thumb" src={dataUrl} alt={name} /> : <span className="ex-attach-name">{name}</span>}
+                            <button className="ex-btn ex-btn-sm ex-btn-ghost" onClick={() => removeAttach(name)} aria-label={`Remover ${name}`}>x</button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </details>
+
+              <div className="ex-form-row">
+                <button className="ex-btn ex-btn-primary" onClick={handleSave} disabled={!form.amount || !form.accountId}>{editingId ? 'Salvar' : 'Adicionar'}</button>
+                <button className="ex-btn ex-btn-ghost" onClick={() => { setShowForm(false); setEditingId(null); }}>Cancelar</button>
+                {editingTx && (
+                  <button
+                    className="ex-btn ex-btn-ghost ex-btn-danger"
+                    onClick={() => {
+                      const t = editingTx;
+                      setShowForm(false);
+                      setEditingId(null);
+                      setForm(emptyForm());
+                      requestDelete(t);
+                    }}
+                  >
+                    Excluir
+                  </button>
+                )}
+              </div>
+              {accounts.length === 0 && <div className="ex-hint">Crie uma conta (Wallets) para lançar.</div>}
+            </div>
           </div>
         </div>
       )}
 
-      {/* D5 — Transferência entre carteiras */}
+      {/* Transferência entre carteiras */}
       {showTransfer && (
         <div className="ex-overlay" onClick={() => setShowTransfer(false)}>
           <div className="ex-sheet" role="dialog" aria-modal="true" aria-label="Transferir entre carteiras" onClick={(e) => e.stopPropagation()}>
@@ -1291,89 +1345,6 @@ export default function Expenses({
           </div>
         </div>
       )}
-
-
-      {/* Ganhos (não têm categoria; somem quando o filtro é por categoria) */}
-      {typeFilter !== 'expense' && !catFilter && (
-        <div className="ex-section ex-list ex-ledger">
-          <div className="ex-section-title">Ganhos</div>
-          {gains.length === 0 ? (
-            <div className="ex-empty" role="status">Nenhum ganho neste mês.</div>
-          ) : listGains.map((g) => {
-            const meta = INCOME_META[g.kind] ?? { label: g.kind, icon: 'Gift', color: 'blue' };
-            const items = monthTxs.filter((t) => t.kind === g.kind);
-            return (
-              <div key={g.kind} className="ex-group">
-                <div className="ex-group-head">
-                  <CatIcon name={meta.icon} color={meta.color} />
-                  <span className="ex-group-name">{meta.label}</span>
-                  <span className="ex-group-sub">{g.count}</span>
-                  <span className="ex-group-total ex-pos-t">{fmtMoney(g.total, currency)}</span>
-                </div>
-                {items.map((t) => (
-                  <TxRow key={t.id} t={t} currency={currency} label={meta.label} icon={meta.icon} color={meta.color} accountName={accounts.find((a) => a.id === t.accountId)?.name} onEdit={() => startEdit(t)} onDelete={() => requestDelete(t)} />
-                ))}
-              </div>
-            );
-          })}
-        </div>
-      )}
-
-      {/* Gastos agrupados */}
-      {typeFilter !== 'income' && (
-        <div className="ex-section ex-list ex-ledger">
-          <div className="ex-section-head">
-            <span className="ex-section-title">Lançamentos do mês</span>
-            <span className="ex-typefilter" role="group" aria-label="Agrupar lançamentos">
-              <button className={`ex-chip${groupBy === 'cat' ? ' active' : ''}`} onClick={() => setGroupBy('cat')}>Categoria</button>
-              <button className={`ex-chip${groupBy === 'day' ? ' active' : ''}`} onClick={() => setGroupBy('day')}>Dia</button>
-            </span>
-          </div>
-          {groupBy === 'day' ? (
-            dayGroups.length === 0 ? (
-              <div className="ex-empty" role="status">{q.trim() ? 'Nenhum lançamento encontrado.' : 'Nenhuma despesa neste mês.'}</div>
-            ) : (
-              <>
-                <div className="ex-hint">Saldo inicial do mês {fmtMoney(dayOpening, currency)} · saldo final {fmtMoney((dayBalance.get(dayGroups[0].day) ?? dayOpening), currency)}</div>
-                {dayGroups.map((d) => (
-                  <div key={d.day} className="ex-group">
-                    <div className="ex-group-head">
-                      <span className="ex-group-name">{d.day.slice(8, 10)}/{d.day.slice(5, 7)}</span>
-                      <span className="ex-group-sub">{d.items.length} lançamento(s)</span>
-                      <span className="ex-group-bal">saldo {fmtMoney(dayBalance.get(d.day) ?? dayOpening, currency)}</span>
-                      <span className={`ex-group-total ${d.total >= 0 ? 'ex-pos-t' : 'ex-neg-t'}`}>{fmtMoney(d.total, currency)}</span>
-                    </div>
-                    {d.items.map((t) => {
-                      const c = catById.get(categoryOf(t, cats) ?? 'outros') ?? { name: 'Lançamento', icon: 'Tag', color: 'gray' };
-                      return (
-                        <TxRow key={t.id} t={t} currency={currency} label={t.note || c.name} icon={c.icon} color={c.color} accountName={accounts.find((a) => a.id === t.accountId)?.name} onEdit={() => startEdit(t)} onDelete={() => requestDelete(t)} onPay={() => onUpdate?.(t.id, { paid: true })} />
-                      );
-                    })}
-                  </div>
-                ))}
-              </>
-            )
-          ) : listGroups.length === 0 ? (
-            <div className="ex-empty" role="status">{q.trim() ? 'Nenhum lançamento encontrado.' : 'Nenhuma despesa neste mês.'}</div>
-          ) : listGroups.map((g) => {
-            const cat = catById.get(g.categoryId) ?? { name: g.categoryId, icon: 'Tag', color: 'gray' };
-            const items = monthTxs.filter((t) => t.kind === 'expense' && (categoryOf(t, cats) ?? 'outros') === g.categoryId);
-            return (
-              <div key={g.categoryId} className="ex-group">
-                <div className="ex-group-head">
-                  <CatIcon name={cat.icon} color={cat.color} />
-                  <span className="ex-group-name">{cat.name}</span>
-                  <span className="ex-group-sub">{g.count}</span>
-                  <span className="ex-group-total ex-neg-t">{fmtMoney(g.total, currency)}</span>
-                </div>
-                {items.map((t) => (
-                  <TxRow key={t.id} t={t} currency={currency} label={t.note || cat.name} icon={cat.icon} color={cat.color} accountName={accounts.find((a) => a.id === t.accountId)?.name} onEdit={() => startEdit(t)} onDelete={() => requestDelete(t)} onPay={() => onUpdate?.(t.id, { paid: true })} />
-                ))}
-              </div>
-            );
-          })}
-        </div>
-      )}
     </div>
   );
 }
@@ -1381,54 +1352,56 @@ export default function Expenses({
 interface TxRowProps {
   t: Transaction;
   currency: string;
-  label: string;
+  title: string;
+  subtitle?: string;
   icon?: string;
   color?: string;
-  accountName?: string;
   onEdit?: (() => void) | null;
-  onDelete?: (() => void) | null;
   onPay?: (() => void) | null;
 }
 
-function TxRow({ t, currency, label, icon = 'Tag', color = 'gray', accountName, onEdit = null, onDelete = null, onPay = null }: TxRowProps) {
-  const files = Object.keys(t.attachments ?? {});
+function TxRow({ t, currency, title, subtitle = '', icon = 'Tag', color = 'gray', onEdit = null, onPay = null }: TxRowProps) {
+  const files = Object.keys(t.attachments ?? {}).length;
   const pending = t.paid === false;
+  const Cmp = ICONS[icon] ?? Tag;
+  const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      onEdit?.();
+    }
+  };
   return (
-    <div className="ex-item">
+    <div
+      className="ex-item"
+      role="button"
+      tabIndex={0}
+      onClick={() => onEdit?.()}
+      onKeyDown={onKeyDown}
+      aria-label={`${title} ${fmtMoney(t.amount, currency)}`}
+    >
       <span className="ex-item-ico" style={{ color: COLORS[color] ?? COLORS.gray, borderColor: COLORS[color] ?? COLORS.gray }}>
-        {(() => { const Cmp = ICONS[icon] ?? Tag; return <Cmp size={16} strokeWidth={2} />; })()}
+        <Cmp size={16} strokeWidth={2} />
       </span>
       <div className="ex-item-main">
         <div className="ex-item-cat">
-          {label}
-          {t.installments && <span className="ex-badge">{t.installments.n}/{t.installments.of}</span>}
-          {t.card && <span className="ex-badge ex-badge-card">{t.card}</span>}
+          {title}
+          {pending && <span className="ex-badge ex-badge-pending">pendente</span>}
+          {files > 0 && <span className="ex-badge">📎 {files}</span>}
         </div>
-        <div className="ex-item-note">
-          {accountName ? `${accountName} · ` : ''}{t.date ? t.date.slice(0, 10) : ''}
-          {t.tags?.length ? ` · ${t.tags.join(', ')}` : ''}
-        </div>
-        {files.length > 0 && (
-          <div className="ex-attach-list">
-            {files.map((name) => {
-              const raw = t.attachments?.[name] as { dataUrl?: unknown } | undefined;
-              const dataUrl = raw?.dataUrl;
-              const isImg = typeof dataUrl === 'string' && dataUrl.startsWith('data:image');
-              return isImg
-                ? <img key={name} className="ex-thumb ex-thumb-sm" src={dataUrl} alt={name} title={name} />
-                : <span key={name} className="ex-attach-name" title={name}>📎</span>;
-            })}
-          </div>
-        )}
+        {subtitle && <div className="ex-item-note">{subtitle}</div>}
       </div>
       <div className="ex-item-right">
         <div className={`ex-item-amount ${t.amount >= 0 ? 'ex-pos-t' : ''}`}>{fmtMoney(t.amount, currency)}</div>
-        <div className="ex-item-actions">
-          <span className={`ex-status-dot ${pending ? 'ex-dot-pending' : 'ex-dot-paid'}`} title={pending ? 'Pendente' : 'Pago'} />
-          {pending && onPay && <button className="ex-mini ex-mini-pay" onClick={onPay} aria-label="Marcar como pago" title="Marcar como pago">✓</button>}
-          {onEdit && <button className="ex-mini" onClick={onEdit} aria-label="Editar"><Pencil size={13} /></button>}
-          {onDelete && <button className="ex-mini ex-danger" onClick={onDelete} aria-label="Excluir"><Trash2 size={13} /></button>}
-        </div>
+        {pending && onPay && (
+          <button
+            className="ex-btn ex-btn-sm ex-btn-primary"
+            onClick={(e) => { e.stopPropagation(); onPay(); }}
+            onKeyDown={(e) => e.stopPropagation()}
+            aria-label={t.kind === 'expense' ? 'Marcar como pago' : 'Marcar como recebido'}
+          >
+            {t.kind === 'expense' ? 'Pagar' : 'Receber'}
+          </button>
+        )}
       </div>
     </div>
   );
@@ -1560,8 +1533,8 @@ const EX_CSS = `
 /* Modo filtro: filtros primeiro, resultados logo abaixo; esconde o resumo do mês. */
 .ex-root.ex-filtering .ex-hero { display: none; }
 .ex-root.ex-filtering .ex-toolbar { order: -3; }
-.ex-root.ex-filtering .ex-results-head { order: -2; }
-.ex-root.ex-filtering .ex-list { order: -1; }
+.ex-root.ex-filtering .ex-results-head { order: 0; }
+.ex-root.ex-filtering .ex-list { order: 0; }
 /* Layout da página de Lançamentos: a LISTA sobe (order 1) e as seções de apoio
    (contas a pagar, próximas, recorrentes) ficam abaixo (order 2). O resto fica no topo. */
 .ex-ledger { order: 1; }
@@ -1637,6 +1610,40 @@ const EX_CSS = `
 .ex-invoice-amt { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
 .ex-invoice-total { font-size: 13px; font-weight: 800; font-variant-numeric: tabular-nums; }
 @media (max-width: 719px) { .ex-invoice { flex-wrap: wrap; } .ex-invoice-amt { margin-left: auto; } }
+
+/* ── Lançamentos v3 (lista por dia + barra enxuta) ── */
+.ex-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ex-bar .ex-search { flex: 1 1 200px; max-width: 320px; min-height: 42px; }
+.ex-more { font-size: 12px; color: var(--muted, #a1a7b3); }
+.ex-more > summary { cursor: pointer; font-weight: 700; color: var(--muted, #a1a7b3); width: fit-content; padding: 4px 2px; }
+.ex-more-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
+.ex-day { display: flex; flex-direction: column; gap: 6px; }
+.ex-day + .ex-day { border-top: 1px solid rgba(255,255,255,0.05); padding-top: 12px; margin-top: 6px; }
+.ex-day-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 2px 2px; }
+.ex-day-date { font-size: 11px; font-weight: 800; letter-spacing: 0.3px; text-transform: uppercase; color: var(--muted, #a1a7b3); }
+.ex-day-total { font-size: 12px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.ex-day-items { display: flex; flex-direction: column; gap: 6px; }
+.ex-item { cursor: pointer; }
+.ex-item:hover { background: rgba(255,255,255,0.05); }
+.ex-item:focus-visible { outline: 2px solid var(--brand, #7c5cff); outline-offset: 2px; }
+.ex-item-ico { width: 34px; min-width: 34px; height: 34px; display: inline-flex; align-items: center; justify-content: center; border-radius: 10px; border: 1px solid; background: rgba(255,255,255,0.03); flex-shrink: 0; }
+.ex-item-main { flex: 1; min-width: 0; }
+.ex-item-cat { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; font-size: 13px; font-weight: 600; }
+.ex-item-note { font-size: 12px; color: var(--muted, #a1a7b3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ex-item-right { align-items: flex-end; gap: 6px; }
+.ex-item-amount { font-size: 14px; font-weight: 800; color: var(--red, #e74c3c); font-variant-numeric: tabular-nums; }
+.ex-item-amount.ex-pos-t { color: var(--green, #2ecc71); }
+.ex-badge { margin-left: 0; }
+.ex-form-more { border: 1px solid rgba(255,255,255,0.08); border-radius: 10px; padding: 10px 12px; }
+.ex-form-more > summary { cursor: pointer; font-size: 12px; font-weight: 800; color: var(--text, #e7eaf0); }
+.ex-form-more-body { display: grid; gap: 12px; margin-top: 10px; }
+.ex-btn-danger { color: var(--red, #e74c3c); border-color: rgba(231,76,60,0.35); }
+.ex-more-inline > summary { cursor: pointer; font-size: 12px; font-weight: 800; color: var(--text, #e7eaf0); }
+.ex-count { font-size: 12px; color: var(--muted, #a1a7b3); }
+@media (max-width: 719px) {
+  .ex-bar .ex-search { max-width: none; flex: 1 1 100%; }
+  .ex-bar .ex-btn-primary { flex: 1 1 auto; justify-content: center; }
+}
 `;
 if (typeof document !== 'undefined' && !document.getElementById('ex-styles')) {
   const style = document.createElement('style');

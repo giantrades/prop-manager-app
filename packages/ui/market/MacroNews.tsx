@@ -41,7 +41,7 @@ export default function MacroNews({
       <div className="mk-toolbar">
         <span className="mk-status">
           <span className={`mk-live-dot${status === 'offline' ? ' stale' : ''}`} aria-hidden="true" />
-          {status === 'offline' ? 'Notícias em cache' : `News · ${items.length} itens`}
+          {status === 'offline' ? 'Notícias em cache' : `Notícias · ${items.length} itens`}
         </span>
         {at && <span className="mk-status">atualizado {new Date(at).toLocaleTimeString('pt-BR')}</span>}
         <span className="mk-toolbar-spacer" />
@@ -111,11 +111,6 @@ export default function MacroNews({
           </div>
         </section>
       )}
-
-      <p className="mk-subtitle" style={{ marginTop: 10 }}>
-        Curadoria automática por palavras-chave, fonte e recência (não é recomendação).
-        Dá para plugar o Financial Juice como fonte extra no proxy (`NEWS_EXTRA_FEED`).
-      </p>
     </div>
   );
 }
