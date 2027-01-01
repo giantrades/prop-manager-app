@@ -168,14 +168,17 @@ packages/lib/db/*.ts ................. MOTORES (DataService, DataChainEngine, se
   próximas a vencer (15d), projeção de caixa, top categorias, faturas e últimos lançamentos.
   Widgets reordenáveis/ocultáveis (layout no meta `ui:widgets:gastos`) e com tendência (Δ + sparkline).
 - **ExpensesPage** (aba "Lançamentos", `/expenses`) — Gastos estilo Mobills: mês em destaque
-  no topo (título grande + setas) com seletor de conta padrão ao lado; só lançamentos
-  pessoais (despesas/receitas pessoais + transferências; fees/swaps/comissões de trading ficam
-  no ledger do Trading), resumo em cards neutros com acento por tipo, Quick Add (≤3 toques) e
-  barra única (tipo, busca, filtros, Novo), extrato agrupado por dia com total diário,
-  pendências consolidadas, recorrentes em bloco recolhido e formulário em sheet (campos
-  avançados em "Mais opções"). Ações secundárias (transferir/importar extrato OFX/CSV/QIF/PDF/foto)
-  ficam em "Mais ações". Sem export CSV. UI `Expenses.tsx` + `QuickAddExpense.tsx` (conta
-  controlada pelo topo). Testes `expenses.test.ts`, `bankImport.test.ts`, `amount.test.ts`.
+  no topo com setas + picker de mês/ano (grade de 12 meses, navegação de ano e "mês atual"),
+  e seletor de conta padrão ao lado com dropdown próprio (busca quando há muitas contas,
+  ordenado por nome; contas de propfirm/desabilitadas/ocultas ficam fora do Gastos); só
+  lançamentos pessoais (despesas/receitas pessoais + transferências; fees/swaps/comissões de
+  trading ficam no ledger do Trading), resumo em cards neutros com acento por tipo, Quick Add
+  (≤3 toques; usa a conta do topo) e barra única (tipo, busca, filtros, Novo), extrato
+  agrupado por dia com total diário, pendências consolidadas, recorrentes em bloco recolhido e
+  formulário em sheet (campos avançados em "Mais opções"). Ações secundárias
+  (transferir/importar extrato OFX/CSV/QIF/PDF/foto) ficam em "Mais ações". Sem export CSV.
+  UI `Expenses.tsx` + `QuickAddExpense.tsx` (conta controlada pelo topo).
+  Testes `expenses.test.ts`, `bankImport.test.ts`, `amount.test.ts`.
 - **BudgetPage** (aba "Orçamento", `/gastos/orcamento`) — quanto ainda posso gastar (e por dia),
   sugestão pela média de 3 meses, copiar do mês anterior, visão por grupo e rollover (B1).
 - **CategoriasPage** (aba "Categorias", `/gastos/categorias`) — CRUD (ícone/cor/pai/subcategoria),

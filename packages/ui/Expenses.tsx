@@ -7,7 +7,7 @@
 
 import { fmtMoney as fmtMoneyShared } from './currency';
 function fmtMoney(v: number | string | Array<number | string>, cur = 'R$'): string { return fmtMoneyShared(v, cur); }
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type {
   Account,
   BankEntry,
@@ -20,7 +20,7 @@ import type {
 import {
   House, UtensilsCrossed, Car, HeartPulse, Gamepad2, Landmark, TrendingUp, TrendingDown,
   Briefcase, GraduationCap, Tag, Wallet, Pencil, Trash2, Plus, Coins, Gift,
-  Receipt, ChevronLeft, ChevronRight,
+  Receipt, ChevronLeft, ChevronRight, ChevronDown, Check,
 } from 'lucide-react';
 import {
   computeFreeCash, expensesByCategory, incomeByKind, monthlySeries,
@@ -85,6 +85,13 @@ function shiftMonth(year: number, month: number, delta: number): { year: number;
 
 const MONTHS_PT = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
 const MONTHS_FULL_PT = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
+const ACCOUNT_KIND_LABEL: Record<string, string> = {
+  bank: 'Banco',
+  wallet: 'Carteira',
+  investment: 'Investimento',
+  crypto: 'Cripto',
+  cash: 'Dinheiro',
+};
 
 interface ExpenseFormAttachment {
   name: string;
@@ -276,21 +283,57 @@ export default function Expenses({
   // I1 — diálogo de escopo da série de parcelas.
   const [seriesDialog, setSeriesDialog] = useState<null | { mode: 'edit' | 'delete'; groupId: string; fromN: number; patch?: Partial<Transaction>; tx: Transaction }>(null);
   // Conta padrão no topo (usada pelo Quick Add e pré-preenchida no Novo).
+  // Contas de propfirm (kind='prop') ficam de fora do Gastos.
+  const personalAccounts = useMemo(
+    () => (accounts ?? [])
+      .filter((a) => a.kind !== 'prop' && !a.disabled && !a.hidden)
+      .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR')),
+    [accounts],
+  );
   const [quickAccountId, setQuickAccountId] = useState(() => {
     try { return localStorage.getItem('expense:selected-account') || ''; } catch { return ''; }
   });
+  const [accountPickerOpen, setAccountPickerOpen] = useState(false);
+  const [accountQuery, setAccountQuery] = useState('');
+  const [monthPickerOpen, setMonthPickerOpen] = useState(false);
+  const [pickerYear, setPickerYear] = useState(() => new Date().getFullYear());
+  const accountPickerRef = useRef<HTMLDivElement | null>(null);
+  const monthPickerRef = useRef<HTMLDivElement | null>(null);
   const selectQuickAccount = (id: string) => {
     setQuickAccountId(id);
     try { localStorage.setItem('expense:selected-account', id); } catch { /* noop */ }
   };
   useEffect(() => {
-    if (!accounts.length) return;
-    if (quickAccountId && accounts.some((a) => a.id === quickAccountId)) return;
+    if (!personalAccounts.length) return;
+    if (quickAccountId && personalAccounts.some((a) => a.id === quickAccountId)) return;
     let lastAcc = '';
     try { lastAcc = JSON.parse(localStorage.getItem('expense:quick:last') || 'null')?.accountId || ''; } catch { /* noop */ }
-    const next = accounts.some((a) => a.id === lastAcc) ? lastAcc : accounts[0].id;
+    const next = personalAccounts.some((a) => a.id === lastAcc) ? lastAcc : personalAccounts[0].id;
     setQuickAccountId(next);
-  }, [accounts, quickAccountId]);
+  }, [personalAccounts, quickAccountId]);
+  useEffect(() => {
+    if (!accountPickerOpen && !monthPickerOpen) return undefined;
+    const onDown = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (accountPickerRef.current && !accountPickerRef.current.contains(target)) setAccountPickerOpen(false);
+      if (monthPickerRef.current && !monthPickerRef.current.contains(target)) setMonthPickerOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setAccountPickerOpen(false);
+        setMonthPickerOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [accountPickerOpen, monthPickerOpen]);
+  useEffect(() => {
+    if (monthPickerOpen) setPickerYear(ym.year);
+  }, [monthPickerOpen, ym.year]);
 
   // I5 — sincroniza o mês do ledger com o PERÍODO global (consistência entre telas).
   useEffect(() => {
@@ -303,6 +346,10 @@ export default function Expenses({
     const next = shiftMonth(ym.year, ym.month, delta);
     setYm(next);
     setPeriod({ mode: 'month', ym: ymKey(next.year, next.month) });
+  };
+  const goToMonth = (year: number, month: number): void => {
+    setYm({ year, month });
+    setPeriod({ mode: 'month', ym: ymKey(year, month) });
   };
 
   const cats = categories.length ? categories : DEFAULT_CATEGORIES;
@@ -431,9 +478,9 @@ export default function Expenses({
 
   const startAdd = () => {
     setEditingId(null);
-    const preferred = quickAccountId && accounts.some((a) => a.id === quickAccountId)
+    const preferred = quickAccountId && personalAccounts.some((a) => a.id === quickAccountId)
       ? quickAccountId
-      : (accounts[0]?.id ?? '');
+      : (personalAccounts[0]?.id ?? '');
     setForm({ ...emptyForm(), accountId: preferred });
     setShowForm(true);
   };
@@ -455,8 +502,8 @@ export default function Expenses({
   const [ocrUsed, setOcrUsed] = useState(false);
 
   useEffect(() => {
-    if (!importAccountId && accounts[0]) setImportAccountId(accounts[0].id);
-  }, [accounts, importAccountId]);
+    if (!importAccountId && personalAccounts[0]) setImportAccountId(personalAccounts[0].id);
+  }, [personalAccounts, importAccountId]);
 
   const buildPreview = (entries: BankEntry[]): void => {
     const existing = txs.map((t) => ({ date: t.date, amount: t.amount, note: t.note ?? '', externalId: t.externalId }));
@@ -731,6 +778,14 @@ export default function Expenses({
     );
   };
 
+  const selectedAccount = personalAccounts.find((a) => a.id === quickAccountId) ?? null;
+  const accountSearch = accountQuery.trim().toLowerCase();
+  const filteredAccounts = personalAccounts.filter((a) => {
+    if (!accountSearch) return true;
+    return `${a.name} ${a.institution ?? ''} ${ACCOUNT_KIND_LABEL[a.kind] ?? a.kind}`.toLowerCase().includes(accountSearch);
+  });
+  const today = new Date();
+
   return (
     <div className={`ex-root${hasFilter ? ' ex-filtering' : ''}`}>
       {/* Mês em destaque + conta padrão (topo, estilo Mobills) */}
@@ -739,30 +794,147 @@ export default function Expenses({
           <button type="button" className="ex-month-arrow" aria-label="Mês anterior" onClick={() => goMonth(-1)}>
             <ChevronLeft size={18} aria-hidden="true" />
           </button>
-          <div className="ex-month-center">
-            <span className="ex-month-kicker">Lançamentos de</span>
-            <span className="ex-month-title">
-              {MONTHS_FULL_PT[ym.month - 1]} <span className="ex-month-year">{ym.year}</span>
-            </span>
+          <div className="ex-month-center" ref={monthPickerRef}>
+            <button
+              type="button"
+              className="ex-month-title-btn"
+              onClick={() => {
+                setMonthPickerOpen((o) => !o);
+                setAccountPickerOpen(false);
+                setPickerYear(ym.year);
+              }}
+              aria-haspopup="dialog"
+              aria-expanded={monthPickerOpen}
+              aria-label="Escolher mês e ano"
+            >
+              <span className="ex-month-kicker">Lançamentos de</span>
+              <span className="ex-month-title">
+                {MONTHS_FULL_PT[ym.month - 1]} <span className="ex-month-year">{ym.year}</span>
+                <ChevronDown size={15} className="ex-month-caret" aria-hidden="true" />
+              </span>
+            </button>
+            {monthPickerOpen && (
+              <div className="ex-month-pop" role="dialog" aria-label="Escolher mês e ano">
+                <div className="ex-month-pop-head">
+                  <button type="button" className="ex-month-pop-arrow" onClick={() => setPickerYear((y) => y - 1)} aria-label="Ano anterior">
+                    <ChevronLeft size={16} aria-hidden="true" />
+                  </button>
+                  <span className="ex-month-pop-year">{pickerYear}</span>
+                  <button type="button" className="ex-month-pop-arrow" onClick={() => setPickerYear((y) => y + 1)} aria-label="Próximo ano">
+                    <ChevronRight size={16} aria-hidden="true" />
+                  </button>
+                </div>
+                <div className="ex-month-grid">
+                  {MONTHS_PT.map((short, idx) => {
+                    const monthNum = idx + 1;
+                    const active = ym.year === pickerYear && ym.month === monthNum;
+                    const current = today.getFullYear() === pickerYear && today.getMonth() + 1 === monthNum;
+                    return (
+                      <button
+                        key={short}
+                        type="button"
+                        className={`ex-month-cell${active ? ' active' : ''}${current ? ' current' : ''}`}
+                        onClick={() => {
+                          goToMonth(pickerYear, monthNum);
+                          setMonthPickerOpen(false);
+                        }}
+                        aria-label={`${MONTHS_FULL_PT[idx]} de ${pickerYear}`}
+                        aria-pressed={active}
+                      >
+                        {short}
+                      </button>
+                    );
+                  })}
+                </div>
+                <button
+                  type="button"
+                  className="ex-month-today"
+                  onClick={() => {
+                    const d = new Date();
+                    goToMonth(d.getFullYear(), d.getMonth() + 1);
+                    setMonthPickerOpen(false);
+                  }}
+                >
+                  Ir para o mês atual
+                </button>
+              </div>
+            )}
           </div>
           <button type="button" className="ex-month-arrow" aria-label="Próximo mês" onClick={() => goMonth(1)}>
             <ChevronRight size={18} aria-hidden="true" />
           </button>
         </div>
-        <label className="ex-account-pick">
-          <Wallet size={15} aria-hidden="true" />
-          <span className="ex-account-pick-label">Conta</span>
-          <select
-            className="ex-account-select"
-            value={quickAccountId}
-            onChange={(e) => selectQuickAccount(e.target.value)}
-            aria-label="Conta padrão dos lançamentos"
-            disabled={accounts.length === 0}
+        <div className="ex-account-pick" ref={accountPickerRef}>
+          <button
+            type="button"
+            className="ex-account-trigger"
+            onClick={() => {
+              setAccountPickerOpen((o) => !o);
+              setAccountQuery('');
+              setMonthPickerOpen(false);
+            }}
+            aria-haspopup="listbox"
+            aria-expanded={accountPickerOpen}
+            disabled={personalAccounts.length === 0}
+            aria-label="Escolher conta padrão dos lançamentos"
           >
-            {accounts.length === 0 && <option value="">Sem conta</option>}
-            {accounts.map((a) => (<option key={a.id} value={a.id}>{a.name}</option>))}
-          </select>
-        </label>
+            <span className="ex-account-ico" aria-hidden="true"><Wallet size={15} /></span>
+            <span className="ex-account-trigger-text">
+              <span className="ex-account-pick-label">Conta padrão</span>
+              <span className="ex-account-current">{selectedAccount ? selectedAccount.name : 'Sem conta'}</span>
+            </span>
+            <ChevronDown size={15} aria-hidden="true" />
+          </button>
+          {accountPickerOpen && (
+            <div className="ex-account-menu" role="listbox" aria-label="Contas disponíveis">
+              {personalAccounts.length > 4 && (
+                <input
+                  className="ex-account-search"
+                  type="search"
+                  value={accountQuery}
+                  onChange={(e) => setAccountQuery(e.target.value)}
+                  placeholder="Buscar conta…"
+                  aria-label="Buscar conta"
+                  autoFocus
+                />
+              )}
+              <div className="ex-account-options">
+                {filteredAccounts.length === 0 ? (
+                  <div className="ex-account-empty">
+                    {personalAccounts.length === 0 ? 'Nenhuma conta pessoal cadastrada.' : 'Nenhuma conta encontrada.'}
+                  </div>
+                ) : filteredAccounts.map((a) => {
+                  const active = a.id === quickAccountId;
+                  return (
+                    <button
+                      key={a.id}
+                      type="button"
+                      role="option"
+                      aria-selected={active}
+                      className={`ex-account-option${active ? ' active' : ''}`}
+                      onClick={() => {
+                        selectQuickAccount(a.id);
+                        setAccountPickerOpen(false);
+                      }}
+                    >
+                      <span className="ex-account-ico" aria-hidden="true"><Wallet size={14} /></span>
+                      <span className="ex-account-opt-main">
+                        <span className="ex-account-opt-name">{a.name}</span>
+                        <span className="ex-account-opt-sub">
+                          {ACCOUNT_KIND_LABEL[a.kind] ?? a.kind}{a.institution ? ` · ${a.institution}` : ''}
+                        </span>
+                      </span>
+                      {active && <Check size={15} aria-hidden="true" />}
+                    </button>
+                  );
+                })}
+              </div>
+              {personalAccounts.length === 0 && (
+                <div className="ex-account-empty">Contas de propfirm não entram aqui — cadastre uma conta pessoal em Contas.</div>
+              )}
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Resumo do mês */}
@@ -802,7 +974,7 @@ export default function Expenses({
       {onAdd && (
         <QuickAddExpense
           categories={cats}
-          accounts={accounts}
+          accounts={personalAccounts}
           currency={currency}
           accountId={quickAccountId}
           onAccountChange={selectQuickAccount}
@@ -856,7 +1028,7 @@ export default function Expenses({
           <label className="ex-field"><span>Conta</span>
             <select className="ex-input" value={adv.accountId} onChange={(e) => setAdv((s) => ({ ...s, accountId: e.target.value }))} aria-label="Filtrar por conta">
               <option value="">Todas</option>
-              {accounts.map((a) => (<option key={a.id} value={a.id}>{a.name}</option>))}
+              {personalAccounts.map((a) => (<option key={a.id} value={a.id}>{a.name}</option>))}
             </select>
           </label>
           <label className="ex-field"><span>Cartão</span>
@@ -968,7 +1140,7 @@ export default function Expenses({
             <label className="ex-field"><span>Conta do extrato</span>
               <select className="ex-input" value={importAccountId} onChange={(e) => setImportAccountId(e.target.value)} aria-label="Conta do extrato">
                 <option value="">—</option>
-                {accounts.map((a) => (<option key={a.id} value={a.id}>{a.name}</option>))}
+                {personalAccounts.map((a) => (<option key={a.id} value={a.id}>{a.name}</option>))}
               </select>
             </label>
             <label className="ex-field"><span>Moeda do extrato</span>
@@ -1228,7 +1400,7 @@ export default function Expenses({
                 <label className="ex-field"><span>Conta</span>
                   <select className="ex-input" value={form.accountId} onChange={(e) => setF('accountId', e.target.value)} aria-label="Conta">
                     <option value="">—</option>
-                    {accounts.map((a) => (<option key={a.id} value={a.id}>{a.name}</option>))}
+                    {personalAccounts.map((a) => (<option key={a.id} value={a.id}>{a.name}</option>))}
                   </select>
                 </label>
               </div>
@@ -1348,7 +1520,7 @@ export default function Expenses({
                   </button>
                 )}
               </div>
-              {accounts.length === 0 && <div className="ex-hint">Crie uma conta (Wallets) para lançar.</div>}
+              {personalAccounts.length === 0 && <div className="ex-hint">Crie uma conta (pessoal) para lançar.</div>}
             </div>
           </div>
         </div>
@@ -1367,13 +1539,13 @@ export default function Expenses({
                 <label className="ex-field"><span>De</span>
                   <select className="ex-input" value={transfer.from} onChange={(e) => setTransfer((t) => ({ ...t, from: e.target.value }))} aria-label="Conta de origem">
                     <option value="">—</option>
-                    {accounts.map((a) => (<option key={a.id} value={a.id}>{a.name}</option>))}
+                    {personalAccounts.map((a) => (<option key={a.id} value={a.id}>{a.name}</option>))}
                   </select>
                 </label>
                 <label className="ex-field"><span>Para</span>
                   <select className="ex-input" value={transfer.to} onChange={(e) => setTransfer((t) => ({ ...t, to: e.target.value }))} aria-label="Conta de destino">
                     <option value="">—</option>
-                    {accounts.map((a) => (<option key={a.id} value={a.id}>{a.name}</option>))}
+                    {personalAccounts.map((a) => (<option key={a.id} value={a.id}>{a.name}</option>))}
                   </select>
                 </label>
               </div>
@@ -1710,22 +1882,58 @@ const EX_CSS = `
 .ex-month-nav { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .ex-month-arrow { width: 40px; height: 40px; border-radius: 50%; border: 1px solid rgba(255,255,255,0.1); background: rgba(255,255,255,0.04); color: var(--text, #e7eaf0); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0; transition: border-color 120ms ease, color 120ms ease, background 120ms ease; }
 .ex-month-arrow:hover { border-color: var(--brand, #7c5cff); color: var(--brand, #7c5cff); background: rgba(124,92,255,0.10); }
-.ex-month-center { display: flex; flex-direction: column; gap: 1px; min-width: 150px; }
+.ex-month-center { position: relative; min-width: 150px; }
+.ex-month-title-btn { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 1px; min-height: 40px; padding: 4px 8px; border-radius: 10px; border: none; background: transparent; color: inherit; font: inherit; cursor: pointer; text-align: left; }
+.ex-month-title-btn:hover { background: rgba(255,255,255,0.04); }
+.ex-month-title-btn:focus-visible { outline: 2px solid var(--brand, #7c5cff); outline-offset: 2px; }
 .ex-month-kicker { font-size: 10px; text-transform: uppercase; letter-spacing: 0.5px; color: var(--muted, #a1a7b3); font-weight: 700; }
-.ex-month-title { font-size: 23px; font-weight: 800; line-height: 1.1; color: var(--text, #e7eaf0); letter-spacing: -0.2px; }
-.ex-month-year { font-size: 13px; font-weight: 700; color: var(--muted, #a1a7b3); margin-left: 4px; letter-spacing: 0; }
-.ex-account-pick { display: inline-flex; align-items: center; gap: 6px; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.1); border-radius: 12px; padding: 5px 8px 5px 10px; color: var(--muted, #a1a7b3); min-height: 42px; max-width: 100%; }
-.ex-account-pick:focus-within { border-color: var(--brand, #7c5cff); }
+.ex-month-title { display: inline-flex; align-items: baseline; gap: 4px; font-size: 23px; font-weight: 800; line-height: 1.1; color: var(--text, #e7eaf0); letter-spacing: -0.2px; }
+.ex-month-year { font-size: 13px; font-weight: 700; color: var(--muted, #a1a7b3); margin-left: 2px; letter-spacing: 0; }
+.ex-month-caret { align-self: center; color: var(--muted, #a1a7b3); margin-left: 2px; transition: transform 120ms ease; }
+.ex-month-title-btn[aria-expanded="true"] .ex-month-caret { transform: rotate(180deg); }
+.ex-month-pop { position: absolute; top: calc(100% + 8px); left: 0; z-index: 45; width: 264px; background: linear-gradient(180deg, #171c27 0%, #12161f 100%); border: 1px solid #273044; border-radius: 14px; padding: 10px; box-shadow: 0 14px 36px rgba(0,0,0,0.5); display: flex; flex-direction: column; gap: 8px; }
+.ex-month-pop-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.ex-month-pop-year { font-size: 15px; font-weight: 800; color: var(--text, #e7eaf0); font-variant-numeric: tabular-nums; }
+.ex-month-pop-arrow { width: 32px; height: 32px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.1); background: rgba(255,255,255,0.04); color: var(--text, #e7eaf0); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+.ex-month-pop-arrow:hover { border-color: var(--brand, #7c5cff); color: var(--brand, #7c5cff); }
+.ex-month-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+.ex-month-cell { min-height: 36px; border-radius: 9px; border: 1px solid transparent; background: rgba(255,255,255,0.03); color: var(--muted, #a1a7b3); font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
+.ex-month-cell:hover { background: rgba(255,255,255,0.07); color: var(--text, #e7eaf0); }
+.ex-month-cell.current { border-color: rgba(255,255,255,0.18); color: var(--text, #e7eaf0); }
+.ex-month-cell.active { background: rgba(124,92,255,0.2); border-color: rgba(124,92,255,0.5); color: var(--text, #e7eaf0); }
+.ex-month-today { min-height: 34px; border-radius: 9px; border: 1px solid rgba(255,255,255,0.1); background: transparent; color: var(--brand, #7c5cff); font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
+.ex-month-today:hover { background: rgba(124,92,255,0.1); }
+.ex-account-pick { position: relative; max-width: 100%; }
+.ex-account-trigger { display: inline-flex; align-items: center; gap: 8px; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.1); border-radius: 12px; padding: 6px 10px; color: var(--text, #e7eaf0); min-height: 44px; max-width: 240px; cursor: pointer; font: inherit; }
+.ex-account-trigger:hover:not(:disabled) { border-color: var(--brand, #7c5cff); }
+.ex-account-trigger:focus-visible { outline: 2px solid var(--brand, #7c5cff); outline-offset: 2px; }
+.ex-account-trigger:disabled { opacity: 0.6; cursor: not-allowed; }
+.ex-account-ico { width: 26px; height: 26px; border-radius: 8px; background: rgba(124,92,255,0.12); border: 1px solid rgba(124,92,255,0.28); color: var(--brand, #7c5cff); display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.ex-account-trigger-text { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; line-height: 1.2; }
 .ex-account-pick-label { font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.4px; color: var(--muted, #a1a7b3); }
-.ex-account-select { background: transparent; border: none; color: var(--text, #e7eaf0); font: inherit; font-size: 13px; font-weight: 700; padding: 0 4px; min-height: 30px; max-width: 170px; cursor: pointer; }
-.ex-account-select:focus { outline: none; }
-.ex-account-select:disabled { opacity: 0.6; cursor: not-allowed; }
+.ex-account-current { font-size: 13px; font-weight: 700; color: var(--text, #e7eaf0); max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ex-account-menu { position: absolute; top: calc(100% + 8px); right: 0; z-index: 50; width: 280px; max-width: calc(100vw - 32px); background: linear-gradient(180deg, #171c27 0%, #12161f 100%); border: 1px solid #273044; border-radius: 14px; padding: 8px; box-shadow: 0 14px 36px rgba(0,0,0,0.5); display: flex; flex-direction: column; gap: 6px; }
+.ex-account-search { background: var(--bg, #0f1218); border: 1px solid var(--soft, #202633); border-radius: 9px; padding: 8px 10px; color: var(--text, #e7eaf0); font: inherit; font-size: 13px; min-height: 38px; width: 100%; }
+.ex-account-search:focus { outline: none; border-color: var(--brand, #7c5cff); }
+.ex-account-options { display: flex; flex-direction: column; gap: 2px; max-height: 260px; overflow-y: auto; }
+.ex-account-option { display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px; border: none; background: transparent; border-radius: 10px; color: var(--text, #e7eaf0); cursor: pointer; text-align: left; font: inherit; }
+.ex-account-option:hover { background: rgba(255,255,255,0.05); }
+.ex-account-option.active { background: rgba(124,92,255,0.12); }
+.ex-account-option > svg:last-child { color: var(--brand, #7c5cff); margin-left: auto; flex-shrink: 0; }
+.ex-account-opt-main { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1; }
+.ex-account-opt-name { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ex-account-opt-sub { font-size: 11px; color: var(--muted, #a1a7b3); }
+.ex-account-empty { padding: 10px; font-size: 12px; color: var(--muted, #a1a7b3); text-align: center; line-height: 1.5; }
 @media (max-width: 560px) {
   .ex-monthbar { align-items: stretch; }
   .ex-month-nav { flex: 1 1 100%; justify-content: space-between; }
   .ex-month-center { align-items: center; text-align: center; }
+  .ex-month-title-btn { align-items: center; }
+  .ex-month-pop { left: 50%; transform: translateX(-50%); }
   .ex-account-pick { width: 100%; }
-  .ex-account-pick .ex-account-select { flex: 1; max-width: none; }
+  .ex-account-trigger { width: 100%; max-width: none; }
+  .ex-account-current { max-width: none; }
+  .ex-account-menu { left: 0; right: 0; width: auto; }
 }
 .ex-hero { background: transparent; border: none; box-shadow: none; padding: 0; }
 .ex-summary { gap: 10px; }
