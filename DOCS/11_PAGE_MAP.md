@@ -76,7 +76,7 @@ packages/lib/db/*.ts ................. MOTORES (DataService, DataChainEngine, se
 | `/macro/news` (redirect `/macro/events`) | Market | `macro/MacroNewsPage.jsx` | `market/MacroNews.tsx` | `useNews`, `rankNews` (`news.ts`) |
 | `/macro/rates` (redirect `/macro/vol`, `/macro/curves`) | Market | `macro/MacroRatesVolPage.jsx` | `market/MacroRatesVol.tsx` (juros + crédito + curva + vol numa página) | `useMarketData`, `buildRatesLiquidity`/`buildCreditStress`, `buildYieldCurve`/`buildYieldSpreads`, `buildVolRegime` |
 | `/scanner` | Scanner | `scanner/ScannerScreenerPage.jsx` | `market/MarketScreener.tsx` | `useMarketData` (chave `market`), `buildScreener` (`marketScanner.ts`) |
-| `/settings` | Sistema | `trading/SettingsPage.jsx` | SyncConflicts (recolhido), bulk resolve | `supabase`, `useCloudStatus`, `useCurrency` |
+| `/settings` | Sistema | `trading/SettingsPage.jsx` | Status + "Forçar sincronização" (opcional) | `supabase`, `useCloudStatus`, `useCurrency` |
 | `/settings/notificacoes` | Sistema | `trading/NotificationsSettingsPage.jsx` | Regras de ações/alertas + push | `getActionRules`, `useCommandSnapshot`, `usePush` |
 | `/quantower` | Sistema | `trading/QuantowerPage.jsx` | `ConnectionsManager.jsx` | `quantowerAdapter`, `quantowerIngest.ts` |
 | `/import` | Sistema | `trading/DataPage.jsx` | — | `bankImport.ts`, `importPayouts.ts` |
@@ -279,11 +279,11 @@ packages/lib/db/*.ts ................. MOTORES (DataService, DataChainEngine, se
   DARF, exposição cambial dedicada.
 
 ### Sistema (âncora `system`) — dashboard `/settings`
-- **SettingsPage** — enxuto: sincronização automática Supabase (status + "Sincronizar agora";
-  conflitos com resolução em lote "Manter este aparelho"/"Usar a nuvem", detalhes recolhidos),
-  backup extra Drive/Proton recolhido, moeda + taxa USD/BRL e conta (Sair). Sem export/import
-  JSON `app-db v3` e sem estratégias/robôs/notificações aqui. **Regra:** config específica de
-  módulo fica no módulo, não aqui.
+- **SettingsPage** — enxuto: sincronização automática Supabase (status + "Forçar sincronização"
+  opcional; reconciliação 100% automática pela versão mais recente `updatedAt`, sem botões de
+  conflito), backup extra Drive/Proton recolhido, moeda + taxa USD/BRL e conta (Sair). Sem
+  export/import JSON `app-db v3` e sem estratégias/robôs/notificações aqui.
+  **Regra:** config específica de módulo fica no módulo, não aqui.
 - **NotificationsSettingsPage** (`/settings/notificacoes`) — regras de Ações/notificações
   (quais viram alerta na Home/gaveta) e Notificações push + resumo diário.
 - **QuantowerPage** — bridge live + `ConnectionsManager` (conexões/associação de contas).

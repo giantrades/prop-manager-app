@@ -8,7 +8,7 @@
 import { EVENTS, globalEvents, type EventBus, type SyncErrorPayload } from './events';
 import type { SyncedRecord } from './types';
 
-export const SYNC_DEBOUNCE_MS = 3000;
+export const SYNC_DEBOUNCE_MS = 1200;
 export const SYNC_BATCH_SIZE = 500;
 export const MAX_RETRY_ATTEMPTS = 4;
 export const RETRY_BACKOFF_MS = [5000, 10000, 30000, 60000];

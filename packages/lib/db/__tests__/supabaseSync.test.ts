@@ -349,7 +349,7 @@ describe('Fase 6/7 — supabaseSync (borda snake_case)', () => {
     expect(res.localOnly.accounts).not.toContain('a1');
   });
 
-  it('pull registra conflito Opção B sem sobrescrever o local', async () => {
+  it('pull aplica automaticamente o registro remoto mais recente (sem conflito manual)', async () => {
     const adapter = new MemoryDbAdapter(createMemoryBackend());
     const bus = new EventBus();
     const ds = new DataService({ adapter, deviceId: 'dev-sync', bus, channel: null });
@@ -369,42 +369,43 @@ describe('Fase 6/7 — supabaseSync (borda snake_case)', () => {
     });
     const sync = createSupabaseSync(supabase as any, ds, async () => 'user-1');
     const res = await sync.pull();
-    expect(res.conflicts).toBe(1);
-    // Local preservado.
-    expect((await ds.transactions.get('t1'))?.amount).toBe(1000);
-    const conflicts = await sync.listConflicts();
-    expect(conflicts).toHaveLength(1);
-    expect(conflicts[0].entityType).toBe('transaction');
-    expect(conflicts[0].fields).toContain('amount');
-  });
-
-  it("resolve 'theirs' aplica a nuvem; resolve 'mine' sobe o local", async () => {
-    const adapter = new MemoryDbAdapter(createMemoryBackend());
-    const bus = new EventBus();
-    const ds = new DataService({ adapter, deviceId: 'dev-sync', bus, channel: null });
-    await adapter.put('transactions', {
-      id: 't1', accountId: 'w', kind: 'payout_in', amount: 1000, currency: 'USD',
-      date: '2026-01-02T00:00:00Z', updatedAt: '2026-01-02T00:00:00Z', deviceId: 'dev-A', version: 1,
-    });
-    const { supabase, calls } = mockSupabaseWith({
-      transactions: [
-        {
-          id: 't1', user_id: 'u1', account_id: 'w', kind: 'payout_in', amount: 2000,
-          currency: 'USD', date: '2026-01-03T00:00:00Z', updated_at: '2026-01-03T00:00:00Z',
-          device_id: 'dev-B', version: 1,
-        },
-      ],
-    });
-    const sync = createSupabaseSync(supabase as any, ds, async () => 'user-1');
-    await sync.pull();
-    const [c] = await sync.listConflicts();
-
-    await sync.resolveConflictChoice(c.id, 'theirs');
-    expect((await ds.transactions.get('t1'))?.amount).toBe(2000);
+    expect(res.conflicts).toBe(0);
+    const t = await ds.transactions.get('t1');
+    expect(t?.amount).toBe(2000);
+    // Metadados do remoto preservados (não re-carimba → não gera ping-pong).
+    expect(t?.updatedAt).toBe('2026-01-03T00:00:00Z');
+    expect(t?.deviceId).toBe('dev-B');
     expect(await sync.listConflicts()).toHaveLength(0);
   });
 
-  it("resolve 'mine' faz upsert do local na tabela", async () => {
+  it('pull mantém o local mais recente e envia para a nuvem automaticamente', async () => {
+    const adapter = new MemoryDbAdapter(createMemoryBackend());
+    const bus = new EventBus();
+    const ds = new DataService({ adapter, deviceId: 'dev-sync', bus, channel: null });
+    await adapter.put('transactions', {
+      id: 't1', accountId: 'w', kind: 'payout_in', amount: 1000, currency: 'USD',
+      date: '2026-01-03T00:00:00Z', updatedAt: '2026-01-03T00:00:00Z', deviceId: 'dev-A', version: 1,
+    });
+    const { supabase, calls } = mockSupabaseWith({
+      transactions: [
+        {
+          id: 't1', user_id: 'u1', account_id: 'w', kind: 'payout_in', amount: 2000,
+          currency: 'USD', date: '2026-01-02T00:00:00Z', updated_at: '2026-01-02T00:00:00Z',
+          device_id: 'dev-B', version: 1,
+        },
+      ],
+    });
+    const sync = createSupabaseSync(supabase as any, ds, async () => 'user-1');
+    const res = await sync.pull();
+    expect(res.conflicts).toBe(0);
+    expect((await ds.transactions.get('t1'))?.amount).toBe(1000);
+    const up = calls.upsert.find((u) => u.table === 'transactions');
+    expect(up).toBeDefined();
+    expect((up!.rows[0] as Record<string, unknown>).amount).toBe(1000);
+    expect(await sync.listConflicts()).toHaveLength(0);
+  });
+
+  it("resolveConflictChoice legado aplica a nuvem e sobe o local", async () => {
     const adapter = new MemoryDbAdapter(createMemoryBackend());
     const bus = new EventBus();
     const ds = new DataService({ adapter, deviceId: 'dev-sync', bus, channel: null });
@@ -412,24 +413,31 @@ describe('Fase 6/7 — supabaseSync (borda snake_case)', () => {
       id: 't1', accountId: 'w', kind: 'payout_in', amount: 1000, currency: 'USD',
       date: '2026-01-02T00:00:00Z', updatedAt: '2026-01-02T00:00:00Z', deviceId: 'dev-A', version: 1,
     });
-    const { supabase, calls } = mockSupabaseWith({
-      transactions: [
-        {
-          id: 't1', user_id: 'u1', account_id: 'w', kind: 'payout_in', amount: 2000,
-          currency: 'USD', date: '2026-01-03T00:00:00Z', updated_at: '2026-01-03T00:00:00Z',
-          device_id: 'dev-B', version: 1,
-        },
-      ],
-    });
+    const { supabase, calls } = mockSupabaseWith({});
     const sync = createSupabaseSync(supabase as any, ds, async () => 'user-1');
-    await sync.pull();
-    const [c] = await sync.listConflicts();
-    const ok = await sync.resolveConflictChoice(c.id, 'mine');
-    expect(ok).toBe(true);
+    const remote = {
+      id: 't1', accountId: 'w', kind: 'payout_in', amount: 2000, currency: 'USD',
+      date: '2026-01-03T00:00:00Z', updatedAt: '2026-01-03T00:00:00Z', deviceId: 'dev-B', version: 1,
+    };
+    const local = {
+      id: 't1', accountId: 'w', kind: 'payout_in', amount: 1000, currency: 'USD',
+      date: '2026-01-02T00:00:00Z', updatedAt: '2026-01-02T00:00:00Z', deviceId: 'dev-A', version: 1,
+    };
+    await ds.meta.setKey('sync:conflicts', [
+      { id: 'transaction:t1', entityType: 'transaction', recordId: 't1', fields: ['amount'], local, remote, detectedAt: 't' },
+    ]);
+    expect(await sync.resolveConflictChoice('transaction:t1', 'theirs')).toBe(true);
+    expect((await ds.transactions.get('t1'))?.amount).toBe(2000);
+    expect(await sync.listConflicts()).toHaveLength(0);
+
+    await adapter.put('transactions', local);
+    await ds.meta.setKey('sync:conflicts', [
+      { id: 'transaction:t1', entityType: 'transaction', recordId: 't1', fields: ['amount'], local, remote, detectedAt: 't' },
+    ]);
+    expect(await sync.resolveConflictChoice('transaction:t1', 'mine')).toBe(true);
     const up = calls.upsert.find((u) => u.table === 'transactions');
     expect(up).toBeDefined();
     expect((up!.rows[0] as Record<string, unknown>).amount).toBe(1000);
-    expect((up!.rows[0] as Record<string, unknown>).user_id).toBe('user-1');
     expect(await sync.listConflicts()).toHaveLength(0);
   });
 

@@ -199,7 +199,7 @@ export class DataService {
     record: T,
     opts?: WriteOpts,
   ): Promise<T> {
-    const stamped = await this.stamp(store, record);
+    const stamped = opts?.preserveMeta ? record : await this.stamp(store, record);
     await this.adapter.put(store, stamped);
     if (this.emitChange && opts?.emitChange !== false) {
       postDatastoreChange(
@@ -222,7 +222,7 @@ export class DataService {
     opts?: WriteOpts,
   ): Promise<T[]> {
     if (records.length === 0) return [];
-    const stamped = await Promise.all(records.map((r) => this.stamp(store, r)));
+    const stamped = opts?.preserveMeta ? records : await Promise.all(records.map((r) => this.stamp(store, r)));
     await this.adapter.bulkPut(store, stamped);
     if (this.emitChange && opts?.emitChange !== false) {
       postDatastoreChange(

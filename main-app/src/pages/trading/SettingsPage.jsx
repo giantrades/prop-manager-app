@@ -2,12 +2,11 @@
 // Notificações/ações/push ficam na aba própria (/settings/notificacoes); conexões
 // da ponte ficam em Quantower; backup extra (Drive/Proton) fica recolhido.
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import ModuleTabs from '../../ModuleTabs';
 import { useFinance, useCloudStatus } from '@apps/state';
 import { useCurrency } from '@apps/state';
 import { supabase } from '@apps/supabase/client';
-import SyncConflicts from '@apps/ui/SyncConflicts';
 import { useToast } from '@apps/ui/Toast';
 import { useDrive } from '@apps/state/DriveContext';
 
@@ -72,7 +71,6 @@ export default function SettingsPage() {
   const cloudStatus = useCloudStatus();
   const { toast } = useToast();
   const [busy, setBusy] = useState(false);
-  const [conflicts, setConflicts] = useState([]);
   const [syncLog, setSyncLog] = useState('');
 
   const errText = (e) => {
@@ -108,19 +106,6 @@ export default function SettingsPage() {
     return pushed;
   }, [finance, toast]);
 
-  const loadConflicts = useCallback(async () => {
-    if (!finance?.cloud) return;
-    try {
-      setConflicts(await finance.cloud.listConflicts());
-    } catch {
-      /* sem sync = sem conflitos */
-    }
-  }, [finance]);
-
-  useEffect(() => {
-    loadConflicts();
-  }, [loadConflicts]);
-
   const runSync = useCallback(async () => {
     setBusy(true);
     setSyncLog('');
@@ -133,57 +118,14 @@ export default function SettingsPage() {
         const p = await pushNow();
         toast(`Aparelho → nuvem: ${p?.count ?? 0} registro(s).`);
       } catch (e) { toast(`Falha ao enviar: ${errText(e)}`, { type: 'error' }); }
-      await loadConflicts();
     } finally {
       setBusy(false);
     }
-  }, [pullNow, pushNow, loadConflicts, toast]);
+  }, [pullNow, pushNow, toast]);
 
   const handleLogout = useCallback(async () => {
     await supabase.auth.signOut();
   }, []);
-
-  const handleResolve = useCallback(async (conflictId, choice) => {
-    if (!finance?.cloud) return;
-    setBusy(true);
-    try {
-      await finance.cloud.resolveConflictChoice(conflictId, choice);
-      await loadConflicts();
-      toast(choice === 'mine' ? 'Mantido o valor local (enviado à nuvem).' : 'Aplicado o valor da nuvem.');
-    } catch (e) {
-      toast(`Falha ao resolver: ${e instanceof Error ? e.message : e}`, { type: 'error' });
-    } finally {
-      setBusy(false);
-    }
-  }, [finance, loadConflicts, toast]);
-
-  // Resolve todos os conflitos de uma vez (evita clicar item por item).
-  const handleResolveAll = useCallback(async (choice) => {
-    if (!finance?.cloud || conflicts.length === 0) return;
-    setBusy(true);
-    let ok = 0;
-    let failed = 0;
-    try {
-      for (const c of conflicts) {
-        try {
-          const done = await finance.cloud.resolveConflictChoice(c.id, choice);
-          if (done) ok += 1;
-          else failed += 1;
-        } catch {
-          failed += 1;
-        }
-      }
-      setConflicts(await finance.cloud.listConflicts());
-      toast(
-        failed > 0
-          ? `${ok} conflito(s) resolvido(s); ${failed} falharam.`
-          : `${ok} conflito(s) resolvido(s).`,
-        { type: failed > 0 ? 'warn' : 'success' },
-      );
-    } finally {
-      setBusy(false);
-    }
-  }, [finance, conflicts, toast]);
 
   return (
     <div className="cmd-page">
@@ -194,8 +136,10 @@ export default function SettingsPage() {
       <div className="st-card">
         <div className="st-title">Sincronização (Supabase)</div>
         <p className="st-hint">
-          Automática entre seus aparelhos (ao abrir, focar e em tempo real). Sincroniza contas,
-          trades, gastos, metas, firms, estratégias, robôs, regras de estratégia e opções.
+          Automática nos dois sentidos: o que você salva aqui sobe sozinho e aparece no outro
+          aparelho em poucos segundos (e vice-versa). Se o mesmo registro for alterado nos dois
+          lados, vence automaticamente a versão mais recente — sem botões de conflito.
+          Sincroniza contas, trades, gastos, metas, firms, estratégias, robôs, regras e opções.
           Research Lab e Backtests ficam só neste aparelho (arquivos grandes).
         </p>
         {cloudStatus && (
@@ -212,25 +156,12 @@ export default function SettingsPage() {
         {syncLog && <div className="st-hint" aria-live="polite">{syncLog}</div>}
         <div className="st-actions">
           <button className="st-btn" disabled={busy || !finance} onClick={runSync}>
-            {busy ? 'Sincronizando…' : 'Sincronizar agora'}
+            {busy ? 'Sincronizando…' : 'Forçar sincronização (opcional)'}
           </button>
         </div>
-        {conflicts.length > 0 && (
-          <div className="st-conflicts" role="region" aria-label="Conflitos de sincronização">
-            <div className="st-conflicts-head">
-              <strong>{conflicts.length} conflito(s) pendente(s)</strong>
-              <span className="st-hint">Escolha o que vale para todos de uma vez:</span>
-            </div>
-            <div className="st-actions">
-              <button className="st-btn" disabled={busy} onClick={() => handleResolveAll('mine')}>Manter este aparelho</button>
-              <button className="st-btn" disabled={busy} onClick={() => handleResolveAll('theirs')}>Usar a nuvem</button>
-            </div>
-            <details className="st-details">
-              <summary>Ver conflitos individualmente</summary>
-              <SyncConflicts conflicts={conflicts} onResolve={handleResolve} />
-            </details>
-          </div>
-        )}
+        <p className="st-hint">
+          Você não precisa clicar: isso só força uma checagem agora se quiser reparar algo.
+        </p>
       </div>
 
       {/* Backup extra — recolhido para não poluir */}
@@ -304,8 +235,6 @@ const ST_CSS = `
 .st-btn.active { background: rgba(124,92,255,0.14); border-color: rgba(124,92,255,0.4); font-weight: 700; }
 .st-btn-danger { color: var(--red, #e74c3c); border-color: rgba(231,76,60,0.3); }
 .st-msg { padding: 12px; border-radius: 10px; background: rgba(46,204,113,0.1); border: 1px solid rgba(46,204,113,0.25); color: var(--green, #2ecc71); font-size: 13px; }
-.st-conflicts { display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: 12px; background: rgba(225,177,44,0.08); border: 1px solid rgba(225,177,44,0.3); }
-.st-conflicts-head { display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
 .st-details { font-size: 12px; color: var(--muted, #a1a7b3); }
 .st-details > summary { cursor: pointer; font-weight: 700; color: var(--text, #e7eaf0); padding: 4px 0; }
 .st-details-card { background: rgba(255,255,255,0.02); border: 1px solid rgba(255,255,255,0.07); border-radius: 14px; padding: 12px 16px; }

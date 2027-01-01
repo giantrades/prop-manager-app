@@ -48,6 +48,13 @@ volume de edição simultânea real (você, sozinho, em no máximo 2-3 dispositi
 justifica o custo de granularidade por campo ainda — revisite se algum dia isso virar
 multi-usuário de verdade.
 
+**Implementação atual (auto-sync sem botões)**: a pedido do dono, o sync virou 100%
+automático — `pull` reconcilia pelo `updatedAt` mais recente (o remoto mais novo é aplicado
+preservando `updatedAt/deviceId/version`; o local mais novo é mantido e enviado à nuvem no
+mesmo ciclo). A lista manual de conflitos (`meta:sync:conflicts`) e os botões de Settings
+foram removidos; conflitos legados são limpos no próximo pull. Push debounce 1,2s + pull
+realtime 0,5s para propagação quase imediata entre aparelhos.
+
 ## Multi-tab
 
 Hoje existem **3 locks via localStorage**, todos no mesmo arquivo

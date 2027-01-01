@@ -194,7 +194,7 @@ export function FinanceProvider({ children, adapter = null }) {
         if (pullTimer) clearTimeout(pullTimer);
         pullTimer = setTimeout(() => {
           supabaseSync.pull().catch((e) => console.error('[sync] pull falhou', e));
-        }, 2000);
+        }, 500);
       };
 
       const flushSoon = () => {

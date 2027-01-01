@@ -7,10 +7,9 @@
 
 import type { DataService } from './DataService';
 import type { SyncedRecord, StoreName } from './types';
-import { SyncEngine, pullAllPages, FINANCIAL_FIELDS_BY_ENTITY } from './syncEngine';
+import { SyncEngine, pullAllPages } from './syncEngine';
 import { keyPathFor } from './adapter';
 import { EVENTS } from './events';
-import { nowIso } from './dateUtils';
 import { isSeedDemoRecord, isSeedDemoMeta } from './demoMode';
 
 /** Store -> tabela Supabase. `meta` sincroniza tudo, menos as chaves de device em
@@ -216,7 +215,6 @@ export interface SyncConflict {
 }
 
 export const SYNC_CONFLICTS_KEY = 'sync:conflicts';
-const MAX_CONFLICTS = 50;
 
 export interface PullResult {
   applied: number;
@@ -274,6 +272,22 @@ function numEq(a: unknown, b: unknown): boolean {
   const nb = typeof b === 'number' ? b : Number(b);
   if (Number.isNaN(na) || Number.isNaN(nb)) return a === b;
   return Math.abs(na - nb) < 1e-9;
+}
+
+function sameRecordContent(a: Record<string, unknown>, b: Record<string, unknown>): boolean {
+  const skip = new Set(['updatedAt', 'deviceId', 'version']);
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+  for (const k of keys) {
+    if (skip.has(k)) continue;
+    const av = a[k];
+    const bv = b[k];
+    if (typeof av === 'number' || typeof bv === 'number') {
+      if (!numEq(av, bv)) return false;
+    } else if (JSON.stringify(av) !== JSON.stringify(bv)) {
+      return false;
+    }
+  }
+  return true;
 }
 
 /**
@@ -364,12 +378,13 @@ export function createSupabaseSync(
     const emptyStores: StoreName[] = [];
     const remoteIdsByStore = new Map<StoreName, Set<string>>();
     const errors: string[] = [];
+    const localNewer: Array<{ entityType: string; record: SyncedRecord }> = [];
     let applied = 0;
-    let conflicts = 0;
+    const conflicts = 0;
     for (const [store, table] of Object.entries(TABLE_BY_ENTITY)) {
       if (!table) continue;
       const storeName = store as StoreName;
-      const entity = STORE_ENTITY[storeName] ?? storeName;
+      const entityType = STORE_ENTITY[storeName] ?? storeName;
       let rows: unknown[];
       try {
         // IMPORTANTE: o builder do supabase NÃO resolve pra array — resolve pra
@@ -426,41 +441,50 @@ export function createSupabaseSync(
         try {
           const local = await ds.get<SyncedRecord>(storeName, String(key));
           if (!local) {
-            await ds.put(storeName, rec, { source: 'sync:pull' });
+            await ds.put(storeName, rec, { source: 'sync:pull', preserveMeta: true });
             applied += 1;
             entityCounts[storeName] = (entityCounts[storeName] ?? 0) + 1;
             continue;
           }
           if (local.updatedAt === rec.updatedAt && local.deviceId === rec.deviceId) continue;
-          const fields = FINANCIAL_FIELDS_BY_ENTITY[entity] ?? [];
-          const differs = fields.filter(
-            (f) => !numEq((local as unknown as Record<string, unknown>)[f], (rec as unknown as Record<string, unknown>)[f]),
-          );
-          if (differs.length > 0) {
-            // Opção B: campo financeiro mexido dos dois lados → NÃO sobrescreve;
-            // registra o conflito e mantém o local até decisão humana.
-            await recordConflict(ds, {
-              id: `${entity}:${String(key)}`,
-              entityType: entity,
-              recordId: String(key),
-              fields: differs,
-              local: local as unknown as Record<string, unknown>,
-              remote: rec as unknown as Record<string, unknown>,
-              detectedAt: nowIso(),
-            });
-            conflicts += 1;
+
+          // Reconciliação 100% automática: vence o registro com `updatedAt` mais recente.
+          // - Remoto mais novo (ou empate): aplica o remoto preservando updatedAt/deviceId
+          //   (sem re-carimbar) para os aparelhos convergirem sem loop.
+          // - Local mais novo: mantém o local e envia para a nuvem no fim do pull.
+          const localMs = Date.parse(local.updatedAt);
+          const remoteMs = Date.parse(rec.updatedAt);
+          const localIsNewer = Number.isFinite(localMs) && Number.isFinite(remoteMs) && localMs > remoteMs;
+          if (localIsNewer) {
+            if (!sameRecordContent(local as unknown as Record<string, unknown>, rec as unknown as Record<string, unknown>)) {
+              localNewer.push({ entityType, record: local });
+            }
             continue;
           }
-          // Sem divergência financeira: vence o mais recente (LWW por updatedAt).
-          if (Date.parse(rec.updatedAt) >= Date.parse(local.updatedAt)) {
-            await ds.put(storeName, rec, { source: 'sync:pull' });
-            applied += 1;
-            entityCounts[storeName] = (entityCounts[storeName] ?? 0) + 1;
-          }
+          await ds.put(storeName, rec, { source: 'sync:pull', preserveMeta: true });
+          applied += 1;
+          entityCounts[storeName] = (entityCounts[storeName] ?? 0) + 1;
         } catch (e) {
           errors.push(`${storeName}/${String(key)}: ${errText(e)}`);
         }
       }
+    }
+    // Registros locais mais novos que a nuvem: sobem sozinhos (sem botão/ação manual).
+    if (localNewer.length > 0) {
+      try {
+        await push(localNewer);
+      } catch (e) {
+        errors.push(`push local→nuvem: ${errText(e)}`);
+      }
+    }
+    // Limpa a lista legada de conflitos manuais (não é mais usada).
+    try {
+      const legacy = await ds.meta.getKey(SYNC_CONFLICTS_KEY);
+      if (Array.isArray(legacy?.value) && legacy.value.length > 0) {
+        await ds.meta.setKey(SYNC_CONFLICTS_KEY, []);
+      }
+    } catch {
+      /* best effort */
     }
     // ATENÇÃO: NÃO apagar local por ausência no remoto. Já causou perda de dados quando o
     // `deviceId` não era estável (registros do próprio usuário pareciam "de outro aparelho"
@@ -521,7 +545,7 @@ export function createSupabaseSync(
     const table = store ? TABLE_BY_ENTITY[store] : undefined;
     if (!store || !table) return false;
     if (choice === 'theirs') {
-      await ds.put(store, found.remote as unknown as SyncedRecord, { source: 'sync:pull' });
+      await ds.put(store, found.remote as unknown as SyncedRecord, { source: 'sync:pull', preserveMeta: true });
     } else {
       const { error } = await supabase
         .from(table)
@@ -603,15 +627,6 @@ export function createSupabaseSync(
   };
 
   return { push, pull, remove, pushAll, listConflicts, resolveConflictChoice, subscribe };
-}
-
-async function recordConflict(ds: DataService, conflict: SyncConflict): Promise<void> {
-  const rec = await ds.meta.getKey(SYNC_CONFLICTS_KEY);
-  const list = (Array.isArray(rec?.value) ? (rec.value as SyncConflict[]) : []).filter(
-    (c) => c.id !== conflict.id,
-  );
-  list.unshift(conflict);
-  await ds.meta.setKey(SYNC_CONFLICTS_KEY, list.slice(0, MAX_CONFLICTS));
 }
 
 /** SyncEngine configurado com o push acima. */

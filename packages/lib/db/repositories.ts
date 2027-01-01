@@ -31,6 +31,8 @@ import type {
 export interface WriteOpts {
   source?: 'local' | 'sync:pull' | 'sync:push' | 'restore' | 'quantower';
   emitChange?: boolean;
+  /** Aplicação de registro vindo do sync: preserva updatedAt/deviceId/version do remoto. */
+  preserveMeta?: boolean;
 }
 
 export class BaseRepository<T extends SyncedRecord> {
