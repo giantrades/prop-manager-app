@@ -20,7 +20,7 @@ import type {
 import {
   House, UtensilsCrossed, Car, HeartPulse, Gamepad2, Landmark, TrendingUp, TrendingDown,
   Briefcase, GraduationCap, Tag, Wallet, Pencil, Trash2, Plus, Coins, Gift,
-  Receipt,
+  Receipt, ChevronLeft, ChevronRight,
 } from 'lucide-react';
 import {
   computeFreeCash, expensesByCategory, incomeByKind, monthlySeries,
@@ -84,6 +84,7 @@ function shiftMonth(year: number, month: number, delta: number): { year: number;
 }
 
 const MONTHS_PT = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
+const MONTHS_FULL_PT = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
 
 interface ExpenseFormAttachment {
   name: string;
@@ -274,6 +275,22 @@ export default function Expenses({
   const [adv, setAdv] = useState({ accountId: '', cardId: '', status: 'all', tag: '', min: '', max: '' });
   // I1 — diálogo de escopo da série de parcelas.
   const [seriesDialog, setSeriesDialog] = useState<null | { mode: 'edit' | 'delete'; groupId: string; fromN: number; patch?: Partial<Transaction>; tx: Transaction }>(null);
+  // Conta padrão no topo (usada pelo Quick Add e pré-preenchida no Novo).
+  const [quickAccountId, setQuickAccountId] = useState(() => {
+    try { return localStorage.getItem('expense:selected-account') || ''; } catch { return ''; }
+  });
+  const selectQuickAccount = (id: string) => {
+    setQuickAccountId(id);
+    try { localStorage.setItem('expense:selected-account', id); } catch { /* noop */ }
+  };
+  useEffect(() => {
+    if (!accounts.length) return;
+    if (quickAccountId && accounts.some((a) => a.id === quickAccountId)) return;
+    let lastAcc = '';
+    try { lastAcc = JSON.parse(localStorage.getItem('expense:quick:last') || 'null')?.accountId || ''; } catch { /* noop */ }
+    const next = accounts.some((a) => a.id === lastAcc) ? lastAcc : accounts[0].id;
+    setQuickAccountId(next);
+  }, [accounts, quickAccountId]);
 
   // I5 — sincroniza o mês do ledger com o PERÍODO global (consistência entre telas).
   useEffect(() => {
@@ -414,7 +431,10 @@ export default function Expenses({
 
   const startAdd = () => {
     setEditingId(null);
-    setForm({ ...emptyForm(), accountId: accounts[0]?.id ?? '' });
+    const preferred = quickAccountId && accounts.some((a) => a.id === quickAccountId)
+      ? quickAccountId
+      : (accounts[0]?.id ?? '');
+    setForm({ ...emptyForm(), accountId: preferred });
     setShowForm(true);
   };
 
@@ -713,6 +733,38 @@ export default function Expenses({
 
   return (
     <div className={`ex-root${hasFilter ? ' ex-filtering' : ''}`}>
+      {/* Mês em destaque + conta padrão (topo, estilo Mobills) */}
+      <div className="ex-monthbar">
+        <div className="ex-month-nav">
+          <button type="button" className="ex-month-arrow" aria-label="Mês anterior" onClick={() => goMonth(-1)}>
+            <ChevronLeft size={18} aria-hidden="true" />
+          </button>
+          <div className="ex-month-center">
+            <span className="ex-month-kicker">Lançamentos de</span>
+            <span className="ex-month-title">
+              {MONTHS_FULL_PT[ym.month - 1]} <span className="ex-month-year">{ym.year}</span>
+            </span>
+          </div>
+          <button type="button" className="ex-month-arrow" aria-label="Próximo mês" onClick={() => goMonth(1)}>
+            <ChevronRight size={18} aria-hidden="true" />
+          </button>
+        </div>
+        <label className="ex-account-pick">
+          <Wallet size={15} aria-hidden="true" />
+          <span className="ex-account-pick-label">Conta</span>
+          <select
+            className="ex-account-select"
+            value={quickAccountId}
+            onChange={(e) => selectQuickAccount(e.target.value)}
+            aria-label="Conta padrão dos lançamentos"
+            disabled={accounts.length === 0}
+          >
+            {accounts.length === 0 && <option value="">Sem conta</option>}
+            {accounts.map((a) => (<option key={a.id} value={a.id}>{a.name}</option>))}
+          </select>
+        </label>
+      </div>
+
       {/* Resumo do mês */}
       <div className="ex-hero">
         <div className="ex-summary">
@@ -752,17 +804,14 @@ export default function Expenses({
           categories={cats}
           accounts={accounts}
           currency={currency}
+          accountId={quickAccountId}
+          onAccountChange={selectQuickAccount}
           onAdd={(p) => onAdd({ kind: p.kind, accountId: p.accountId, amount: p.amount, category: p.category, date: p.date, note: p.note })}
         />
       )}
 
-      {/* Barra principal: mês, tipo, busca, filtros e novo */}
+      {/* Barra principal: tipo, busca, filtros e novo */}
       <div className="ex-topbar">
-        <div className="ex-monthnav">
-          <button className="ex-btn ex-btn-ghost ex-btn-sm" aria-label="Mês anterior" onClick={() => goMonth(-1)}>‹</button>
-          <span className="ex-month">{MONTHS_PT[ym.month - 1]}/{String(ym.year).slice(2)}</span>
-          <button className="ex-btn ex-btn-ghost ex-btn-sm" aria-label="Próximo mês" onClick={() => goMonth(1)}>›</button>
-        </div>
         <div className="ex-typefilter" role="group" aria-label="Tipo">
           {[['all', 'Tudo'], ['income', 'Ganhos'], ['expense', 'Gastos']].map(([v, l]) => (
             <button key={v} className={`ex-chip${typeFilter === v ? ' active' : ''}`} onClick={() => setTypeFilter(v)}>{l}</button>
@@ -1657,6 +1706,27 @@ const EX_CSS = `
 }
 
 /* ── Lançamentos v4: visual coeso com o tema (glass neutro + acentos suaves) ── */
+.ex-monthbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; background: linear-gradient(180deg, #161b25 0%, #131825 100%); border: 1px solid #1a2232; border-radius: 16px; padding: 12px 14px; box-shadow: 0 8px 20px rgba(0,0,0,0.25); }
+.ex-month-nav { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.ex-month-arrow { width: 40px; height: 40px; border-radius: 50%; border: 1px solid rgba(255,255,255,0.1); background: rgba(255,255,255,0.04); color: var(--text, #e7eaf0); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0; transition: border-color 120ms ease, color 120ms ease, background 120ms ease; }
+.ex-month-arrow:hover { border-color: var(--brand, #7c5cff); color: var(--brand, #7c5cff); background: rgba(124,92,255,0.10); }
+.ex-month-center { display: flex; flex-direction: column; gap: 1px; min-width: 150px; }
+.ex-month-kicker { font-size: 10px; text-transform: uppercase; letter-spacing: 0.5px; color: var(--muted, #a1a7b3); font-weight: 700; }
+.ex-month-title { font-size: 23px; font-weight: 800; line-height: 1.1; color: var(--text, #e7eaf0); letter-spacing: -0.2px; }
+.ex-month-year { font-size: 13px; font-weight: 700; color: var(--muted, #a1a7b3); margin-left: 4px; letter-spacing: 0; }
+.ex-account-pick { display: inline-flex; align-items: center; gap: 6px; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.1); border-radius: 12px; padding: 5px 8px 5px 10px; color: var(--muted, #a1a7b3); min-height: 42px; max-width: 100%; }
+.ex-account-pick:focus-within { border-color: var(--brand, #7c5cff); }
+.ex-account-pick-label { font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.4px; color: var(--muted, #a1a7b3); }
+.ex-account-select { background: transparent; border: none; color: var(--text, #e7eaf0); font: inherit; font-size: 13px; font-weight: 700; padding: 0 4px; min-height: 30px; max-width: 170px; cursor: pointer; }
+.ex-account-select:focus { outline: none; }
+.ex-account-select:disabled { opacity: 0.6; cursor: not-allowed; }
+@media (max-width: 560px) {
+  .ex-monthbar { align-items: stretch; }
+  .ex-month-nav { flex: 1 1 100%; justify-content: space-between; }
+  .ex-month-center { align-items: center; text-align: center; }
+  .ex-account-pick { width: 100%; }
+  .ex-account-pick .ex-account-select { flex: 1; max-width: none; }
+}
 .ex-hero { background: transparent; border: none; box-shadow: none; padding: 0; }
 .ex-summary { gap: 10px; }
 .ex-sum-card,

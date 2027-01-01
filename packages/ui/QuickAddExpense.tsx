@@ -37,10 +37,14 @@ export interface QuickAddExpenseProps {
   currency?: string;
   onAdd: (input: QuickAddPayload) => void;
   defaultCategoryId?: string;
+  /** Conta selecionada no topo da página (controlado). */
+  accountId?: string;
+  onAccountChange?: (accountId: string) => void;
 }
 
 export default function QuickAddExpense({
   categories = [], accounts = [], currency = 'USD', onAdd, defaultCategoryId,
+  accountId: accountIdProp, onAccountChange,
 }: QuickAddExpenseProps) {
   const cats = useMemo(() => categories.filter((c) => c.group !== 'imposto'), [categories]);
   const roots = useMemo(() => cats.filter((c) => !c.parent), [cats]);
@@ -49,10 +53,22 @@ export default function QuickAddExpense({
   const [amount, setAmount] = useState('');
   const [category, setCategory] = useState(() => last?.category || defaultCategoryId || cats[0]?.id || 'moradia');
   const [openParent, setOpenParent] = useState<string | null>(null);
-  const [accountId, setAccountId] = useState(() => last?.accountId || accounts[0]?.id || '');
+  const [internalAccountId, setInternalAccountId] = useState(() => last?.accountId || accounts[0]?.id || '');
   const [flash, setFlash] = useState<string | null>(null);
 
-  useEffect(() => { if (!accountId && accounts[0]) setAccountId(accounts[0].id); }, [accounts, accountId]);
+  const controlled = accountIdProp !== undefined;
+  const accountId = controlled ? accountIdProp : internalAccountId;
+  const setAccountId = (id: string) => {
+    if (controlled) onAccountChange?.(id);
+    else setInternalAccountId(id);
+  };
+
+  useEffect(() => {
+    if (!accountId && accounts[0]) {
+      if (controlled) onAccountChange?.(accounts[0].id);
+      else setInternalAccountId(accounts[0].id);
+    }
+  }, [accounts, accountId, controlled, onAccountChange]);
   useEffect(() => {
     if (kind === 'expense' && cats.length && !cats.some((c) => c.id === category)) setCategory(cats[0].id);
   }, [cats, category, kind]);
@@ -71,12 +87,13 @@ export default function QuickAddExpense({
 
   const save = useCallback((override?: Partial<QuickAddPayload>) => {
     const amt = override?.amount ?? parsed;
-    if (amt == null || !(amt > 0) || !accountId) return;
+    const acc = override?.accountId ?? accountId;
+    if (amt == null || !(amt > 0) || !acc) return;
     const k = override?.kind ?? kind;
     const cat = k === 'expense' ? (override?.category ?? category) : undefined;
     if (k === 'expense' && !cat) return;
-    writeLast({ kind: k, amount: amt, category: cat ?? '', accountId });
-    onAdd({ kind: k, accountId, amount: amt, category: cat, date: new Date().toISOString() });
+    writeLast({ kind: k, amount: amt, category: cat ?? '', accountId: acc });
+    onAdd({ kind: k, accountId: acc, amount: amt, category: cat, date: new Date().toISOString() });
     setAmount('');
     const label = k === 'income' ? 'Ganho' : (cats.find((c) => c.id === cat)?.name ?? cat);
     setFlash(`${fmtMoney(amt, currency)} · ${label}`);
@@ -89,7 +106,7 @@ export default function QuickAddExpense({
     if (l.kind === 'expense' && l.category) { setKind('expense'); setCategory(l.category); setOpenParent(null); }
     else setKind(l.kind);
     setAccountId(l.accountId);
-    save({ amount: l.amount, kind: l.kind, category: l.category || undefined });
+    save({ amount: l.amount, kind: l.kind, category: l.category || undefined, accountId: l.accountId });
   }, [save]);
 
   return (
@@ -155,17 +172,12 @@ export default function QuickAddExpense({
         </div>
       )}
 
-      <div className="qa-foot">
-        <label className="qa-acc">
-          <span>Conta</span>
-          <select className="qa-select" value={accountId} onChange={(e) => setAccountId(e.target.value)} aria-label="Conta do lançamento rápido">
-            {accounts.length === 0 && <option value="">—</option>}
-            {accounts.map((a) => (<option key={a.id} value={a.id}>{a.name}</option>))}
-          </select>
-        </label>
-        {flash && <span className="qa-flash" role="status"><Check size={13} /> {flash}</span>}
-        {accounts.length === 0 && <span className="qa-hint">Crie uma conta para lançar.</span>}
-      </div>
+      {(flash || accounts.length === 0) && (
+        <div className="qa-foot">
+          {flash && <span className="qa-flash" role="status"><Check size={13} /> {flash}</span>}
+          {accounts.length === 0 && <span className="qa-hint">Crie uma conta para lançar.</span>}
+        </div>
+      )}
     </div>
   );
 }
