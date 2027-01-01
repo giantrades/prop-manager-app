@@ -25,6 +25,8 @@ import {
   saveBudget,
   saveCategory,
   getFxUSD,
+  currentYm,
+  recurringDue,
 } from '@apps/lib/db';
 import RiskCenter from '@apps/ui/RiskCenter';
 import NetWorth from '@apps/ui/NetWorth';
@@ -811,7 +813,7 @@ export function FirmPnlPage() {
 export function ExpensesPage() {
   const { loading, data, finance } = useEngineData(async (f) => {
     const { getSavingsGoal, getRolloverCats, getImportRules, getBankProfiles, getBankMap } = await import('@apps/lib/db');
-    const [txs, accounts, categories, budgets, savingsGoal, rolloverCats, cards, importRules, bankProfiles, bankMap] = await Promise.all([
+    const [txsRaw, accounts, categories, budgets, savingsGoal, rolloverCats, cards, importRules, bankProfiles, bankMap] = await Promise.all([
       f.ds.transactions.list(),
       f.ds.accounts.list(),
       listCategories(f.ds),
@@ -823,6 +825,15 @@ export function ExpensesPage() {
       getBankProfiles(f.ds),
       getBankMap(f.ds),
     ]);
+    // Recorrências mensais: garante as parcelas do mês atual automaticamente.
+    let txs = txsRaw;
+    try {
+      const ymNow = currentYm();
+      if (recurringDue(txs, ymNow).length > 0) {
+        const made = await f.money.generateDueRecurring(ymNow);
+        if (made.length > 0) txs = await f.ds.transactions.list();
+      }
+    } catch { /* noop */ }
     return { txs, accounts, categories, budgets, savingsGoal, rolloverCats, cards, importRules, bankProfiles, bankMap };
   });
   const financeRef = useRef(finance);
@@ -833,7 +844,10 @@ export function ExpensesPage() {
     const f = financeRef.current;
     if (!f) return;
     if (input.kind === 'income') {
-      await f.money.recordIncome({ accountId: input.accountId, amount: input.amount, currency: 'USD', date: input.date, note: input.note });
+      await f.money.recordIncome({
+        accountId: input.accountId, amount: input.amount, currency: 'USD', date: input.date, note: input.note,
+        recurrence: input.recurrence, paid: input.paid, dueDate: input.dueDate,
+      });
     } else {
       // #1 — repassa TODOS os campos do form (cartão/contas a pagar/parcela/anexos/tags).
       await f.money.recordExpense({

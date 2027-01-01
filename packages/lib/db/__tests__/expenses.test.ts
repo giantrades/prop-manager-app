@@ -192,6 +192,24 @@ describe('gastos — recorrência (G6) + editar/deletar (G8)', () => {
     expect(await money.generateRecurring('R1', '2026-09')).toBeNull();
   });
 
+  it('recorrência de ganho funciona e mês-âncora não duplica', async () => {
+    const { ds, money } = makeService();
+    await ds.transactions.put(tx({ id: 'INC', kind: 'income', amount: 3000, date: '2026-08-05T12:00:00Z', recurrence: { freq: 'monthly', day: 5 } }));
+    await ds.transactions.put(tx({ id: 'EXP', kind: 'expense', category: 'moradia', amount: -1000, date: '2026-08-10T12:00:00Z', recurrence: { freq: 'monthly', day: 10 } }));
+    // Mês-âncora e meses anteriores não geram cópia.
+    expect(recurringDue(await ds.transactions.list(), '2026-08')).toHaveLength(0);
+    expect(recurringDue(await ds.transactions.list(), '2026-07')).toHaveLength(0);
+    const due = recurringDue(await ds.transactions.list(), '2026-09');
+    expect(due.map((t) => t.id).sort()).toEqual(['EXP', 'INC']);
+    const inc = await money.generateRecurring('INC', '2026-09');
+    expect(inc).toMatchObject({ kind: 'income', amount: 3000, ref: { type: 'recurrence', id: 'INC' } });
+    expect(inc?.recurrence).toBeUndefined();
+    const made = await money.generateDueRecurring('2026-09');
+    expect(made).toHaveLength(1);
+    expect(made[0]).toMatchObject({ kind: 'expense', amount: -1000 });
+    expect(recurringDue(await ds.transactions.list(), '2026-09')).toHaveLength(0);
+  });
+
   it('update/remove transação', async () => {
     const { ds, money } = makeService();
     for (const t of SEED) await ds.transactions.put(t, { source: 'local' });

@@ -169,18 +169,26 @@ packages/lib/db/*.ts ................. MOTORES (DataService, DataChainEngine, se
   Widgets reordenáveis/ocultáveis (layout no meta `ui:widgets:gastos`) e com tendência (Δ + sparkline).
 - **ExpensesPage** (aba "Lançamentos", `/expenses`) — Gastos estilo Mobills: mês em destaque
   no topo com setas + picker de mês/ano (grade de 12 meses, navegação de ano e "mês atual"),
-  e seletor de conta padrão ao lado com dropdown próprio (busca quando há muitas contas,
-  ordenado por nome; contas de propfirm/desabilitadas/ocultas ficam fora do Gastos); só
-  lançamentos pessoais (despesas/receitas pessoais + transferências; fees/swaps/comissões de
-  trading ficam no ledger do Trading), resumo em cards neutros com acento por tipo, Quick Add
-  (≤3 toques; usa a conta do topo) e barra única (tipo, busca, filtros, Novo), extrato
-  agrupado por dia com total diário, pendências consolidadas, recorrentes em bloco recolhido e
-  formulário em sheet (campos avançados em "Mais opções"). Ações secundárias
-  (transferir/importar extrato OFX/CSV/QIF/PDF/foto) ficam em "Mais ações". Sem export CSV.
-  UI `Expenses.tsx` + `QuickAddExpense.tsx` (conta controlada pelo topo).
-  Testes `expenses.test.ts`, `bankImport.test.ts`, `amount.test.ts`.
-- **BudgetPage** (aba "Orçamento", `/gastos/orcamento`) — quanto ainda posso gastar (e por dia),
-  sugestão pela média de 3 meses, copiar do mês anterior, visão por grupo e rollover (B1).
+  seletor de conta padrão ao lado com dropdown próprio (busca quando há muitas contas,
+  ordenado por nome; contas de propfirm/desabilitadas/ocultas ficam fora do Gastos) e menu
+  **⋯** (novo lançamento completo/transferir/importar); só lançamentos pessoais
+  (despesas/receitas pessoais + transferências; fees/swaps/comissões de trading ficam no
+  ledger do Trading), resumo em cards neutros com acento por tipo, Quick Add (≤3 toques; usa
+  a conta do topo), e a seção **Lançamentos** concentra busca automática + botão de filtro
+  compacto (sem toggle ganhos/gastos/tudo nem botão Novo), extrato agrupado por dia com
+  total diário (ganhos verdes/gastos vermelhos), **Contas em aberto** explicada (lançamentos
+  marcados como não pagos/recebidos; Pagar/Receber quita e mostra toast), recorrentes em bloco
+  recolhido e formulário em sheet (campos avançados em "Mais opções", recorrência disponível
+  para gasto e ganho). Ações secundárias (transferir/importar extrato OFX/CSV/QIF/PDF/foto)
+  ficam no menu ⋯. Sem export CSV. UI `Expenses.tsx` + `QuickAddExpense.tsx` (conta controlada
+  pelo topo). Testes `expenses.test.ts`, `bankImport.test.ts`, `amount.test.ts`.
+- **BudgetPage** (aba "Orçamento e Projeção", `/gastos/orcamento`) — resumo (orçamento/gasto/
+  ainda posso gastar), **Recorrentes mensais** (cadastro/edição/exclusão de ganhos e gastos
+  fixos com descrição, valor, categoria, conta pessoal, dia, frequência; totais fixos +
+  sobra fixa; geração automática das parcelas até o mês atual e botão manual se pendente),
+  metas por categoria com rollover, sugestões pela média de 3 meses, meta de poupança e
+  projeção de caixa. A antiga seção "Copiar do mês anterior" foi removida.
+  Testes `expenses.test.ts` (recorrência de gasto e ganho, mês-âncora sem duplicar).
 - **CategoriasPage** (aba "Categorias", `/gastos/categorias`) — CRUD (ícone/cor/pai/subcategoria),
   mesclar, remover com reatribuição, reordenar, preview de uso e pack de impostos.
 - **ForecastPage** (`/forecast`) — projeção de caixa 30/60/90 (wealth).

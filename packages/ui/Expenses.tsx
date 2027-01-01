@@ -21,6 +21,7 @@ import {
   House, UtensilsCrossed, Car, HeartPulse, Gamepad2, Landmark, TrendingUp, TrendingDown,
   Briefcase, GraduationCap, Tag, Wallet, Pencil, Trash2, Plus, Coins, Gift,
   Receipt, ChevronLeft, ChevronRight, ChevronDown, Check,
+  Search, SlidersHorizontal, MoreHorizontal, ArrowLeftRight, Upload,
 } from 'lucide-react';
 import {
   computeFreeCash, expensesByCategory, incomeByKind, monthlySeries,
@@ -38,6 +39,7 @@ import type { ImportRule, CsvMapping, BankProfile, ParsedStatement, Reconciliati
 import QuickAddExpense from './QuickAddExpense';
 import { CATEGORY_ICONS, CATEGORY_COLORS } from './categoryIcons';
 import { usePeriod } from '@apps/state';
+import { useToast } from './Toast';
 
 const ICONS = CATEGORY_ICONS;
 const COLORS = CATEGORY_COLORS;
@@ -266,6 +268,7 @@ export default function Expenses({
 }: ExpensesProps) {
   const now = new Date();
   const { period, setPeriod } = usePeriod();
+  const { toast } = useToast();
   const [ym, setYm] = useState({ year: now.getFullYear(), month: now.getMonth() + 1 });
   const [typeFilter, setTypeFilter] = useState('all');
   const [catFilter, setCatFilter] = useState('');
@@ -296,9 +299,11 @@ export default function Expenses({
   const [accountPickerOpen, setAccountPickerOpen] = useState(false);
   const [accountQuery, setAccountQuery] = useState('');
   const [monthPickerOpen, setMonthPickerOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   const [pickerYear, setPickerYear] = useState(() => new Date().getFullYear());
   const accountPickerRef = useRef<HTMLDivElement | null>(null);
   const monthPickerRef = useRef<HTMLDivElement | null>(null);
+  const moreRef = useRef<HTMLDivElement | null>(null);
   const selectQuickAccount = (id: string) => {
     setQuickAccountId(id);
     try { localStorage.setItem('expense:selected-account', id); } catch { /* noop */ }
@@ -312,16 +317,18 @@ export default function Expenses({
     setQuickAccountId(next);
   }, [personalAccounts, quickAccountId]);
   useEffect(() => {
-    if (!accountPickerOpen && !monthPickerOpen) return undefined;
+    if (!accountPickerOpen && !monthPickerOpen && !moreOpen) return undefined;
     const onDown = (e: MouseEvent) => {
       const target = e.target as Node;
       if (accountPickerRef.current && !accountPickerRef.current.contains(target)) setAccountPickerOpen(false);
       if (monthPickerRef.current && !monthPickerRef.current.contains(target)) setMonthPickerOpen(false);
+      if (moreRef.current && !moreRef.current.contains(target)) setMoreOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setAccountPickerOpen(false);
         setMonthPickerOpen(false);
+        setMoreOpen(false);
       }
     };
     document.addEventListener('mousedown', onDown);
@@ -330,7 +337,7 @@ export default function Expenses({
       document.removeEventListener('mousedown', onDown);
       document.removeEventListener('keydown', onKey);
     };
-  }, [accountPickerOpen, monthPickerOpen]);
+  }, [accountPickerOpen, monthPickerOpen, moreOpen]);
   useEffect(() => {
     if (monthPickerOpen) setPickerYear(ym.year);
   }, [monthPickerOpen, ym.year]);
@@ -599,6 +606,9 @@ export default function Expenses({
       onUpdate?.(editingId, patch);
     } else if (form.type === 'expense') {
       const parts = Number(form.installmentCount);
+      const recurrence = form.recur
+        ? { freq: 'monthly', day: Math.min(31, Math.max(1, Number(form.recurDay) || 1)), everyMonths: Math.max(1, Number(form.recurEvery) || 1) }
+        : undefined;
       if (parts >= 2 && onAddInstallments) {
         // D2 — parcelamento: N parcelas mensais (contas a pagar).
         onAddInstallments({
@@ -609,11 +619,14 @@ export default function Expenses({
       } else {
         onAdd?.({
           kind: 'expense', ...base, amount: amt, category: form.category,
-          recurrence: form.recur ? { freq: 'monthly', day: Math.min(28, Math.max(1, Number(form.recurDay) || 1)), everyMonths: Math.max(1, Number(form.recurEvery) || 1) } : undefined,
+          recurrence,
         });
       }
     } else {
-      onAdd?.({ kind: 'income', ...base, amount: amt });
+      const recurrence = form.recur
+        ? { freq: 'monthly', day: Math.min(31, Math.max(1, Number(form.recurDay) || 1)), everyMonths: Math.max(1, Number(form.recurEvery) || 1) }
+        : undefined;
+      onAdd?.({ kind: 'income', ...base, amount: amt, recurrence });
     }
     setShowForm(false);
     setEditingId(null);
@@ -758,20 +771,36 @@ export default function Expenses({
     setAdv({ accountId: '', cardId: '', status: 'all', tag: '', min: '', max: '' });
   };
 
+  const markBillPaid = async (b) => {
+    const isIncome = b.tx.kind !== 'expense';
+    try {
+      await onUpdate?.(b.tx.id, { paid: true });
+      toast(isIncome ? 'Marcado como recebido — saiu das contas em aberto.' : 'Marcado como pago — saiu das contas em aberto.');
+    } catch (e) {
+      toast(`Não foi possível atualizar: ${e instanceof Error ? e.message : e}`, { type: 'error' });
+    }
+  };
+
   const renderBill = (b) => {
     const cat = catById.get(categoryOf(b.tx, cats) ?? 'outros');
     const isIncome = b.tx.kind !== 'expense';
+    const acct = personalAccounts.find((a) => a.id === b.tx.accountId)?.name;
+    const extra = [
+      b.tx.installments ? `parcela ${b.tx.installments.n}/${b.tx.installments.of}` : null,
+      acct,
+    ].filter(Boolean).join(' · ');
     return (
       <div key={b.tx.id} className={`ex-bill${b.overdue ? ' late' : ''}`}>
         <CatIcon name={isIncome ? 'Gift' : (cat?.icon ?? 'Tag')} color={isIncome ? 'green' : (cat?.color ?? 'gray')} size={16} />
         <div className="ex-bill-main">
           <span className="ex-bill-name">{b.tx.note || cat?.name || 'Lançamento'}</span>
           <span className="ex-bill-due">
-            vence {b.dueDate || b.tx.date.slice(0, 10)}{b.overdue ? ' · atrasado' : ''}
+            {b.overdue ? 'atrasado · ' : ''}não {isIncome ? 'recebido' : 'pago'} · vence {b.dueDate || b.tx.date.slice(0, 10)}
+            {extra ? ` · ${extra}` : ''}
           </span>
         </div>
         <span className={`ex-bill-amount ${isIncome ? 'ex-pos-t' : 'ex-neg-t'}`}>{fmtMoney(Math.abs(b.tx.amount), currency)}</span>
-        <button className="ex-btn ex-btn-sm ex-btn-primary" onClick={() => onUpdate?.(b.tx.id, { paid: true })}>
+        <button className="ex-btn ex-btn-sm ex-btn-primary" onClick={() => markBillPaid(b)}>
           {isIncome ? 'Receber' : 'Pagar'}
         </button>
       </div>
@@ -801,6 +830,7 @@ export default function Expenses({
               onClick={() => {
                 setMonthPickerOpen((o) => !o);
                 setAccountPickerOpen(false);
+                setMoreOpen(false);
                 setPickerYear(ym.year);
               }}
               aria-haspopup="dialog"
@@ -864,6 +894,7 @@ export default function Expenses({
             <ChevronRight size={18} aria-hidden="true" />
           </button>
         </div>
+        <div className="ex-month-actions">
         <div className="ex-account-pick" ref={accountPickerRef}>
           <button
             type="button"
@@ -872,6 +903,7 @@ export default function Expenses({
               setAccountPickerOpen((o) => !o);
               setAccountQuery('');
               setMonthPickerOpen(false);
+              setMoreOpen(false);
             }}
             aria-haspopup="listbox"
             aria-expanded={accountPickerOpen}
@@ -935,6 +967,52 @@ export default function Expenses({
             </div>
           )}
         </div>
+        <div className="ex-more-menu" ref={moreRef}>
+          <button
+            type="button"
+            className="ex-more-trigger"
+            onClick={() => {
+              setMoreOpen((o) => !o);
+              setAccountPickerOpen(false);
+              setMonthPickerOpen(false);
+            }}
+            aria-haspopup="menu"
+            aria-expanded={moreOpen}
+            aria-label="Mais ações"
+            title="Mais ações"
+          >
+            <MoreHorizontal size={18} aria-hidden="true" />
+          </button>
+          {moreOpen && (
+            <div className="ex-more-pop" role="menu" aria-label="Mais ações">
+              <button
+                type="button"
+                role="menuitem"
+                className="ex-more-item"
+                onClick={() => { setMoreOpen(false); startAdd(); }}
+              >
+                <Plus size={15} aria-hidden="true" /> Novo lançamento completo
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className="ex-more-item"
+                onClick={() => { setMoreOpen(false); setShowTransfer(true); }}
+              >
+                <ArrowLeftRight size={15} aria-hidden="true" /> Transferir entre contas
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className="ex-more-item"
+                onClick={() => { setMoreOpen(false); importFileRef.current?.click(); }}
+              >
+                <Upload size={15} aria-hidden="true" /> Importar extrato/PDF/foto
+              </button>
+            </div>
+          )}
+        </div>
+        </div>
       </div>
 
       {/* Resumo do mês */}
@@ -980,87 +1058,6 @@ export default function Expenses({
           onAccountChange={selectQuickAccount}
           onAdd={(p) => onAdd({ kind: p.kind, accountId: p.accountId, amount: p.amount, category: p.category, date: p.date, note: p.note })}
         />
-      )}
-
-      {/* Barra principal: tipo, busca, filtros e novo */}
-      <div className="ex-topbar">
-        <div className="ex-typefilter" role="group" aria-label="Tipo">
-          {[['all', 'Tudo'], ['income', 'Ganhos'], ['expense', 'Gastos']].map(([v, l]) => (
-            <button key={v} className={`ex-chip${typeFilter === v ? ' active' : ''}`} onClick={() => setTypeFilter(v)}>{l}</button>
-          ))}
-        </div>
-        <input
-          className="ex-input ex-search"
-          type="search"
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          placeholder="Buscar…"
-          aria-label="Buscar lançamento por nota ou categoria"
-        />
-        <button
-          className={`ex-btn ex-btn-ghost${showAdv ? ' ex-btn-on' : ''}`}
-          aria-pressed={showAdv}
-          onClick={() => setShowAdv((s) => !s)}
-        >
-          Filtros{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}
-        </button>
-        <span className="ex-toolbar-spacer" />
-        <button className="ex-btn ex-btn-primary" onClick={startAdd}><Plus size={16} /> Novo</button>
-      </div>
-
-      {/* Ações secundárias recolhidas */}
-      <details className="ex-more">
-        <summary>Mais ações</summary>
-        <div className="ex-more-row">
-          <button className="ex-btn ex-btn-ghost ex-btn-sm" onClick={() => setShowTransfer(true)}>Transferir entre contas</button>
-          <button className="ex-btn ex-btn-ghost ex-btn-sm" onClick={() => importFileRef.current?.click()}>Importar extrato/PDF/foto</button>
-        </div>
-      </details>
-
-      {showAdv && (
-        <div className="ex-adv">
-          <label className="ex-field"><span>Categoria</span>
-            <select className="ex-input" value={catFilter} onChange={(e) => setCatFilter(e.target.value)} aria-label="Filtrar por categoria">
-              <option value="">Todas</option>
-              {cats.map((c) => (<option key={c.id} value={c.id}>{c.name}</option>))}
-            </select>
-          </label>
-          <label className="ex-field"><span>Conta</span>
-            <select className="ex-input" value={adv.accountId} onChange={(e) => setAdv((s) => ({ ...s, accountId: e.target.value }))} aria-label="Filtrar por conta">
-              <option value="">Todas</option>
-              {personalAccounts.map((a) => (<option key={a.id} value={a.id}>{a.name}</option>))}
-            </select>
-          </label>
-          <label className="ex-field"><span>Cartão</span>
-            <select className="ex-input" value={adv.cardId} onChange={(e) => setAdv((s) => ({ ...s, cardId: e.target.value }))} aria-label="Filtrar por cartão">
-              <option value="">Todos</option>
-              {cards.map((c) => (<option key={c.id} value={c.id}>{c.name}</option>))}
-            </select>
-          </label>
-          <label className="ex-field"><span>Status</span>
-            <select className="ex-input" value={adv.status} onChange={(e) => setAdv((s) => ({ ...s, status: e.target.value }))} aria-label="Filtrar por status">
-              <option value="all">Tudo</option>
-              <option value="paid">Pago/recebido</option>
-              <option value="pending">Pendente</option>
-            </select>
-          </label>
-          <label className="ex-field"><span>Valor mín.</span>
-            <input className="ex-input" type="number" min="0" step="0.01" value={adv.min} onChange={(e) => setAdv((s) => ({ ...s, min: e.target.value }))} placeholder="0" aria-label="Valor mínimo" />
-          </label>
-          <label className="ex-field"><span>Valor máx.</span>
-            <input className="ex-input" type="number" min="0" step="0.01" value={adv.max} onChange={(e) => setAdv((s) => ({ ...s, max: e.target.value }))} placeholder="—" aria-label="Valor máximo" />
-          </label>
-          <label className="ex-field"><span>Tag</span>
-            <input className="ex-input" type="text" value={adv.tag} onChange={(e) => setAdv((s) => ({ ...s, tag: e.target.value }))} placeholder="viagem" aria-label="Filtrar por tag" />
-          </label>
-        </div>
-      )}
-
-      {hasFilter && (
-        <div className="ex-results-head">
-          <span className="ex-section-title">Resultados · {monthTxs.length}</span>
-          <button className="ex-btn ex-btn-ghost ex-btn-sm" onClick={clearFilters}>Limpar filtros</button>
-        </div>
       )}
 
       <input
@@ -1282,17 +1279,22 @@ export default function Expenses({
         </details>
       )}
 
-      {/* Pendências (contas a pagar / receber) */}
+      {/* Contas em aberto (lançamentos marcados como não pagos/recebidos) */}
       {bills.length > 0 && (
-        <div className="ex-section ex-secondary" role="region" aria-label="Pendências">
+        <div className="ex-section ex-secondary ex-pending-section" role="region" aria-label="Contas em aberto">
           <div className="ex-section-head">
-            <span className="ex-section-title">Pendências</span>
+            <span className="ex-section-title">Contas em aberto</span>
             <span className="ex-bills-sum">
               {billSummary.payable > 0 && <span className="ex-neg-t">a pagar {fmtMoney(billSummary.payable, currency)}</span>}
               {billSummary.receivable > 0 && <span className="ex-pos-t">a receber {fmtMoney(billSummary.receivable, currency)}</span>}
               {billSummary.overdue > 0 && <span className="ex-badge-late">{billSummary.overdue} atrasada(s)</span>}
             </span>
           </div>
+          <p className="ex-pending-hint">
+            Vêm dos lançamentos marcados como “não pago/recebido” (ou parcelas). Ao tocar em
+            Pagar/Receber, o lançamento é quitado e sai desta lista — os totais do mês não mudam
+            porque a despesa/receita já estava contada.
+          </p>
           {bills.slice(0, 4).map(renderBill)}
           {bills.length > 4 && (
             <details className="ex-more-inline">
@@ -1305,12 +1307,87 @@ export default function Expenses({
         </div>
       )}
 
-      {/* Extrato do mês — lista única agrupada por dia, estilo Mobills */}
+      {/* Extrato do mês — busca e filtros integrados à seção, lista por dia (Mobills) */}
       <div className="ex-section ex-list ex-ledger">
-        <div className="ex-section-head">
-          <span className="ex-section-title">Lançamentos</span>
-          <span className="ex-count">{monthTxs.length} no mês</span>
+        <div className="ex-section-head ex-list-head">
+          <div className="ex-list-title-wrap">
+            <span className="ex-section-title">Lançamentos</span>
+            <span className="ex-count">{monthTxs.length} no mês</span>
+          </div>
+          <div className="ex-list-tools">
+            <label className="ex-list-search">
+              <Search size={14} aria-hidden="true" />
+              <input
+                type="search"
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                placeholder="Buscar lançamento…"
+                aria-label="Buscar lançamento por nota ou categoria"
+              />
+              {q && (
+                <button type="button" className="ex-search-clear" onClick={() => setQ('')} aria-label="Limpar busca">×</button>
+              )}
+            </label>
+            <button
+              type="button"
+              className={`ex-filter-btn${showAdv || activeFilterCount > 0 ? ' active' : ''}`}
+              aria-label="Filtros"
+              title="Filtros"
+              aria-pressed={showAdv}
+              onClick={() => setShowAdv((s) => !s)}
+            >
+              <SlidersHorizontal size={15} aria-hidden="true" />
+              {activeFilterCount > 0 && <span className="ex-filter-badge">{activeFilterCount}</span>}
+            </button>
+          </div>
         </div>
+
+        {showAdv && (
+          <div className="ex-adv ex-adv-inline">
+            <label className="ex-field"><span>Categoria</span>
+              <select className="ex-input" value={catFilter} onChange={(e) => setCatFilter(e.target.value)} aria-label="Filtrar por categoria">
+                <option value="">Todas</option>
+                {cats.map((c) => (<option key={c.id} value={c.id}>{c.name}</option>))}
+              </select>
+            </label>
+            <label className="ex-field"><span>Conta</span>
+              <select className="ex-input" value={adv.accountId} onChange={(e) => setAdv((s) => ({ ...s, accountId: e.target.value }))} aria-label="Filtrar por conta">
+                <option value="">Todas</option>
+                {personalAccounts.map((a) => (<option key={a.id} value={a.id}>{a.name}</option>))}
+              </select>
+            </label>
+            <label className="ex-field"><span>Cartão</span>
+              <select className="ex-input" value={adv.cardId} onChange={(e) => setAdv((s) => ({ ...s, cardId: e.target.value }))} aria-label="Filtrar por cartão">
+                <option value="">Todos</option>
+                {cards.map((c) => (<option key={c.id} value={c.id}>{c.name}</option>))}
+              </select>
+            </label>
+            <label className="ex-field"><span>Status</span>
+              <select className="ex-input" value={adv.status} onChange={(e) => setAdv((s) => ({ ...s, status: e.target.value }))} aria-label="Filtrar por status">
+                <option value="all">Tudo</option>
+                <option value="paid">Pago/recebido</option>
+                <option value="pending">Pendente</option>
+              </select>
+            </label>
+            <label className="ex-field"><span>Valor mín.</span>
+              <input className="ex-input" type="number" min="0" step="0.01" value={adv.min} onChange={(e) => setAdv((s) => ({ ...s, min: e.target.value }))} placeholder="0" aria-label="Valor mínimo" />
+            </label>
+            <label className="ex-field"><span>Valor máx.</span>
+              <input className="ex-input" type="number" min="0" step="0.01" value={adv.max} onChange={(e) => setAdv((s) => ({ ...s, max: e.target.value }))} placeholder="—" aria-label="Valor máximo" />
+            </label>
+            <label className="ex-field"><span>Tag</span>
+              <input className="ex-input" type="text" value={adv.tag} onChange={(e) => setAdv((s) => ({ ...s, tag: e.target.value }))} placeholder="viagem" aria-label="Filtrar por tag" />
+            </label>
+          </div>
+        )}
+
+        {hasFilter && (
+          <div className="ex-results-head">
+            <span className="ex-results-count">{monthTxs.length} resultado(s)</span>
+            <button className="ex-btn ex-btn-ghost ex-btn-sm" onClick={clearFilters}>Limpar filtros</button>
+          </div>
+        )}
+
         {monthTxs.length === 0 ? (
           <div className="ex-empty" role="status">
             {hasFilter ? 'Nenhum lançamento encontrado com esses filtros.' : 'Nenhum lançamento neste mês.'}
@@ -1457,16 +1534,18 @@ export default function Expenses({
                     )}
                   </label>
                   {form.type === 'expense' && !editingId && (
+                    <label className="ex-field"><span>Parcelar em (2–48x)</span>
+                      <input
+                        className="ex-input" type="number" min="2" max="48" value={form.installmentCount}
+                        onChange={(e) => setF('installmentCount', e.target.value)}
+                        placeholder="À vista" aria-label="Número de parcelas"
+                      />
+                    </label>
+                  )}
+                  {!editingId && (
                     <>
-                      <label className="ex-field"><span>Parcelar em (2–48x)</span>
-                        <input
-                          className="ex-input" type="number" min="2" max="48" value={form.installmentCount}
-                          onChange={(e) => setF('installmentCount', e.target.value)}
-                          placeholder="À vista" aria-label="Número de parcelas"
-                        />
-                      </label>
                       <label className="ex-check"><input type="checkbox" checked={form.recur} onChange={(e) => setF('recur', e.target.checked)} /> Repetir todo mês no dia
-                        <input className="ex-input ex-day" type="number" min={1} max={28} value={form.recurDay} onChange={(e) => setF('recurDay', e.target.value)} aria-label="Dia da recorrência" />
+                        <input className="ex-input ex-day" type="number" min={1} max={31} value={form.recurDay} onChange={(e) => setF('recurDay', e.target.value)} aria-label="Dia da recorrência" />
                       </label>
                       {form.recur && (
                         <label className="ex-field"><span>Frequência</span>
@@ -1972,6 +2051,42 @@ const EX_CSS = `
 .qa-cats::-webkit-scrollbar { display: none; }
 @media (max-width: 560px) {
   .qa-cats { flex-wrap: nowrap; overflow-x: auto; }
+}
+/* ── Ações do topo (conta + ⋯) e busca/filtros dentro de Lançamentos ── */
+.ex-month-actions { display: flex; align-items: center; gap: 8px; position: relative; margin-left: auto; }
+.ex-more-menu { position: relative; }
+.ex-more-trigger { width: 44px; height: 44px; border-radius: 12px; border: 1px solid rgba(255,255,255,0.1); background: rgba(255,255,255,0.04); color: var(--text, #e7eaf0); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0; }
+.ex-more-trigger:hover { border-color: var(--brand, #7c5cff); color: var(--brand, #7c5cff); }
+.ex-more-trigger:focus-visible { outline: 2px solid var(--brand, #7c5cff); outline-offset: 2px; }
+.ex-more-pop { position: absolute; top: calc(100% + 8px); right: 0; z-index: 55; width: 236px; background: linear-gradient(180deg, #171c27 0%, #12161f 100%); border: 1px solid #273044; border-radius: 13px; padding: 6px; box-shadow: 0 14px 36px rgba(0,0,0,0.5); display: flex; flex-direction: column; gap: 2px; }
+.ex-more-item { display: flex; align-items: center; gap: 8px; width: 100%; padding: 9px 10px; border: none; background: transparent; border-radius: 9px; color: var(--text, #e7eaf0); font: inherit; font-size: 12px; font-weight: 600; text-align: left; cursor: pointer; }
+.ex-more-item:hover { background: rgba(255,255,255,0.06); }
+.ex-more-item svg { color: var(--muted, #a1a7b3); flex-shrink: 0; }
+.ex-list-head { align-items: center; }
+.ex-list-title-wrap { display: flex; align-items: baseline; gap: 8px; }
+.ex-list-tools { display: flex; align-items: center; gap: 6px; margin-left: auto; min-width: 0; }
+.ex-list-search { display: flex; align-items: center; gap: 6px; background: var(--bg, #0f1218); border: 1px solid var(--soft, #202633); border-radius: 10px; padding: 0 8px; min-height: 38px; min-width: 200px; color: var(--muted, #a1a7b3); }
+.ex-list-search:focus-within { border-color: var(--brand, #7c5cff); }
+.ex-list-search input { border: none; background: transparent; color: var(--text, #e7eaf0); font: inherit; font-size: 12px; outline: none; min-height: 36px; width: 100%; min-width: 0; padding: 0; }
+.ex-list-search input::-webkit-search-cancel-button { display: none; }
+.ex-search-clear { border: none; background: transparent; color: var(--muted, #a1a7b3); cursor: pointer; font-size: 16px; line-height: 1; padding: 0 2px; }
+.ex-search-clear:hover { color: var(--text, #e7eaf0); }
+.ex-filter-btn { position: relative; width: 38px; height: 38px; border-radius: 10px; border: 1px solid var(--soft, #202633); background: rgba(255,255,255,0.03); color: var(--muted, #a1a7b3); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0; }
+.ex-filter-btn:hover { color: var(--text, #e7eaf0); border-color: rgba(255,255,255,0.22); }
+.ex-filter-btn.active { color: var(--brand, #7c5cff); border-color: rgba(124,92,255,0.5); background: rgba(124,92,255,0.12); }
+.ex-filter-badge { position: absolute; top: -5px; right: -5px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px; background: var(--brand, #7c5cff); color: #fff; font-size: 10px; font-weight: 800; display: inline-flex; align-items: center; justify-content: center; }
+.ex-adv-inline { background: rgba(255,255,255,0.02); border: 1px solid rgba(255,255,255,0.07); border-radius: 12px; padding: 10px; }
+.ex-results-head { font-size: 12px; }
+.ex-results-count { color: var(--muted, #a1a7b3); font-size: 12px; }
+.ex-pending-hint { margin: 0; font-size: 12px; color: var(--muted, #a1a7b3); line-height: 1.5; }
+@media (max-width: 640px) {
+  .ex-list-head { align-items: stretch; }
+  .ex-list-tools { width: 100%; margin-left: 0; }
+  .ex-list-search { flex: 1; min-width: 0; }
+  .ex-month-actions { width: 100%; }
+  .ex-month-actions .ex-account-pick { flex: 1; width: auto; }
+  .ex-month-actions .ex-account-trigger { width: 100%; }
+  .ex-more-pop { right: 0; }
 }
 `;
 if (typeof document !== 'undefined' && !document.getElementById('ex-styles')) {

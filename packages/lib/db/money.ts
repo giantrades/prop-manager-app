@@ -951,7 +951,9 @@ export function upcomingBills(transactions: Transaction[], refIso?: string, days
   }
   const ym = today.slice(0, 7);
   for (const tpl of recurringDue(transactions, ym)) {
-    const day = Math.min(28, Math.max(1, tpl.recurrence?.day ?? 1));
+    const [yy, mm] = ym.split('-').map(Number);
+    const lastDay = new Date(yy, mm, 0).getDate() || 28;
+    const day = Math.min(lastDay, Math.max(1, tpl.recurrence?.day ?? 1));
     const due = `${ym}-${String(day).padStart(2, '0')}`;
     if (due <= horizon) {
       out.push({ tx: tpl, dueDate: due, overdue: due < today, days: daysBetween(today, due), source: 'recurring' });
@@ -1457,15 +1459,16 @@ export function suggestBudget(
     .sort((a, b) => b.average - a.average);
 }
 
-/** G6 — templates recorrentes (expense com `recurrence`). */
+/** G6 — templates recorrentes (expense ou ganho com `recurrence` mensal). */
 export function recurringTemplates(transactions: Transaction[]): Transaction[] {
-  return transactions.filter((t) => t.kind === 'expense' && t.recurrence?.freq === 'monthly');
+  return transactions.filter(
+    (t) => (t.kind === 'expense' || INCOME_KINDS.has(t.kind)) && t.recurrence?.freq === 'monthly',
+  );
 }
 
 /** I4 — o mês `ym` está alinhado ao intervalo do template (a cada N meses, desde a âncora)? */
 export function recurrenceMonthAligned(tpl: Transaction, yearMonth: string): boolean {
   const every = Math.max(1, Math.floor(tpl.recurrence?.everyMonths ?? 1));
-  if (every <= 1) return true;
   const anchor = (tpl.date || '').slice(0, 7);
   if (!/^\d{4}-\d{2}$/.test(anchor) || !/^\d{4}-\d{2}$/.test(yearMonth)) return true;
   const [ay, am] = anchor.split('-').map(Number);
@@ -1477,6 +1480,8 @@ export function recurrenceMonthAligned(tpl: Transaction, yearMonth: string): boo
 /**
  * G6 — templates com parcela do mês `ym` ainda NÃO gerada (sem cópia com
  * `ref: { type:'recurrence', id: templateId }` naquele mês) E alinhados ao intervalo.
+ * O mês-âncora do próprio template NÃO é considerado pendente (o template já é a
+ * ocorrência daquele mês; gerar criaria duplicata).
  */
 export function recurringDue(transactions: Transaction[], yearMonth: string): Transaction[] {
   const generated = new Set(
@@ -1484,7 +1489,10 @@ export function recurringDue(transactions: Transaction[], yearMonth: string): Tr
       .filter((t) => t.ref?.type === 'recurrence' && t.date.slice(0, 7) === yearMonth)
       .map((t) => t.ref?.id),
   );
-  return recurringTemplates(transactions).filter((t) => !generated.has(t.id) && recurrenceMonthAligned(t, yearMonth));
+  return recurringTemplates(transactions).filter((t) => {
+    if ((t.date || '').slice(0, 7) === yearMonth) return false;
+    return !generated.has(t.id) && recurrenceMonthAligned(t, yearMonth);
+  });
 }
 
 export interface RecurringCandidate {
@@ -2096,7 +2104,7 @@ export class MoneyService {
     ref?: TransactionRef;
     note?: string;
     category?: string;
-    recurrence?: { freq: 'monthly'; day: number };
+    recurrence?: { freq: 'monthly'; day: number; everyMonths?: number };
     asset?: { symbol: string; qty: number; price: number };
     attachments?: Record<string, object>;
     paid?: boolean;
@@ -2160,7 +2168,7 @@ export class MoneyService {
     category?: string;
     date?: string;
     note?: string;
-    recurrence?: { freq: 'monthly'; day: number };
+    recurrence?: { freq: 'monthly'; day: number; everyMonths?: number };
     attachments?: Record<string, object>;
     paid?: boolean;
     dueDate?: string;
@@ -2275,7 +2283,11 @@ export class MoneyService {
   async generateRecurring(templateId: string, yearMonth: string): Promise<Transaction | null> {
     const all = await this.allTransactions();
     const tpl = all.find((t) => t.id === templateId);
-    if (!tpl || tpl.kind !== 'expense' || tpl.recurrence?.freq !== 'monthly') return null;
+    const isExpense = tpl?.kind === 'expense';
+    const isIncome = tpl ? INCOME_KINDS.has(tpl.kind) : false;
+    if (!tpl || (!isExpense && !isIncome) || tpl.recurrence?.freq !== 'monthly') return null;
+    // O mês-âncora do template já é a ocorrência daquele mês — não duplica.
+    if ((tpl.date || '').slice(0, 7) === yearMonth) return null;
     // I4 — respeita o intervalo (a cada N meses); mês fora do ciclo não gera.
     if (!recurrenceMonthAligned(tpl, yearMonth)) return null;
     const already = all.some(
@@ -2283,17 +2295,32 @@ export class MoneyService {
     );
     if (already) return null;
     const [y, m] = yearMonth.split('-').map(Number);
-    const day = Math.min(tpl.recurrence.day, new Date(y, m, 0).getDate());
+    const lastDay = new Date(y, m, 0).getDate();
+    const day = Math.min(Math.max(1, tpl.recurrence.day), lastDay);
     return this.addTransaction({
       accountId: tpl.accountId,
-      kind: 'expense',
-      amount: -Math.abs(tpl.amount),
+      kind: tpl.kind,
+      amount: isExpense ? -Math.abs(tpl.amount) : Math.abs(tpl.amount),
       currency: tpl.currency,
-      category: tpl.category,
+      category: isExpense ? tpl.category : undefined,
       date: `${yearMonth}-${String(day).padStart(2, '0')}T12:00:00.000Z`,
       note: tpl.note,
+      merchant: tpl.merchant,
+      tags: tpl.tags,
       ref: { type: 'recurrence', id: templateId },
     });
+  }
+
+  /** Gera automaticamente todas as recorrências pendentes do mês (idempotente). */
+  async generateDueRecurring(yearMonth: string): Promise<Transaction[]> {
+    const all = await this.allTransactions();
+    const due = recurringDue(all, yearMonth);
+    const made: Transaction[] = [];
+    for (const tpl of due) {
+      const rec = await this.generateRecurring(tpl.id, yearMonth);
+      if (rec) made.push(rec);
+    }
+    return made;
   }
 
   /** G8 — edita transação (valida rate como no add). */
@@ -2327,9 +2354,19 @@ export class MoneyService {
     currency: string;
     date?: string;
     note?: string;
+    recurrence?: { freq: 'monthly'; day: number; everyMonths?: number };
+    paid?: boolean;
+    dueDate?: string;
     externalId?: string;
   }): Promise<Transaction> {
-    return this.addTransaction({ ...input, kind: 'income', amount: Math.abs(input.amount) });
+    return this.addTransaction({
+      ...input,
+      kind: 'income',
+      amount: Math.abs(input.amount),
+      recurrence: input.recurrence,
+      paid: input.paid,
+      dueDate: input.dueDate,
+    });
   }
 
   /** A1 — provento (dividendo/JCP) ligado a uma posição. Sempre positivo. */
