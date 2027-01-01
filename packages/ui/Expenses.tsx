@@ -773,9 +773,16 @@ export default function Expenses({
 
   const markBillPaid = async (b) => {
     const isIncome = b.tx.kind !== 'expense';
+    const txMonth = String(b.tx.date || '').slice(0, 7);
+    let where = ' na lista de lançamentos';
+    if (txMonth && txMonth !== key) {
+      const [yy, mm] = txMonth.split('-');
+      const label = yy && mm ? `${MONTHS_FULL_PT[Number(mm) - 1] ?? ''} ${yy}`.trim() : txMonth;
+      where = ` nos lançamentos de ${label}`;
+    }
     try {
       await onUpdate?.(b.tx.id, { paid: true });
-      toast(isIncome ? 'Marcado como recebido — saiu das contas em aberto.' : 'Marcado como pago — saiu das contas em aberto.');
+      toast(`${isIncome ? 'Recebido' : 'Pago'} — saiu das contas em aberto e está${where}.`);
     } catch (e) {
       toast(`Não foi possível atualizar: ${e instanceof Error ? e.message : e}`, { type: 'error' });
     }
@@ -1283,7 +1290,10 @@ export default function Expenses({
       {bills.length > 0 && (
         <div className="ex-section ex-secondary ex-pending-section" role="region" aria-label="Contas em aberto">
           <div className="ex-section-head">
-            <span className="ex-section-title">Contas em aberto</span>
+            <span className="ex-list-title-wrap">
+              <span className="ex-section-title">Contas em aberto</span>
+              <span className="ex-count">{bills.length}</span>
+            </span>
             <span className="ex-bills-sum">
               {billSummary.payable > 0 && <span className="ex-neg-t">a pagar {fmtMoney(billSummary.payable, currency)}</span>}
               {billSummary.receivable > 0 && <span className="ex-pos-t">a receber {fmtMoney(billSummary.receivable, currency)}</span>}
@@ -1292,7 +1302,8 @@ export default function Expenses({
           </div>
           <p className="ex-pending-hint">
             Vêm dos lançamentos marcados como “não pago/recebido” (ou parcelas). Ao tocar em
-            Pagar/Receber, o lançamento é quitado e sai desta lista — os totais do mês não mudam
+            Pagar/Receber, o lançamento é quitado, sai desta lista e continua aparecendo na
+            lista de lançamentos abaixo com o status atualizado. Os totais do mês não mudam
             porque a despesa/receita já estava contada.
           </p>
           {bills.slice(0, 4).map(renderBill)}
@@ -2079,6 +2090,7 @@ const EX_CSS = `
 .ex-results-head { font-size: 12px; }
 .ex-results-count { color: var(--muted, #a1a7b3); font-size: 12px; }
 .ex-pending-hint { margin: 0; font-size: 12px; color: var(--muted, #a1a7b3); line-height: 1.5; }
+.ex-pending-section { order: 0; }
 @media (max-width: 640px) {
   .ex-list-head { align-items: stretch; }
   .ex-list-tools { width: 100%; margin-left: 0; }
