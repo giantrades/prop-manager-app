@@ -186,8 +186,8 @@ packages/lib/db/*.ts ................. MOTORES (DataService, DataChainEngine, se
   ainda posso gastar), **Recorrentes mensais** (cadastro/edição/exclusão de ganhos e gastos
   fixos com descrição, valor, categoria, conta pessoal, dia, frequência; totais fixos +
   sobra fixa; geração automática das parcelas até o mês atual e botão manual se pendente),
-  metas por categoria com rollover, sugestões pela média de 3 meses, meta de poupança e
-  projeção de caixa. A antiga seção "Copiar do mês anterior" foi removida.
+  metas por categoria com rollover, meta de poupança e projeção de caixa. As antigas seções
+  "Copiar do mês anterior" e "Sugestões (média 3 meses)" foram removidas.
   Testes `expenses.test.ts` (recorrência de gasto e ganho, mês-âncora sem duplicar).
 - **CategoriasPage** (aba "Categorias", `/gastos/categorias`) — CRUD (ícone/cor/pai/subcategoria),
   mesclar, remover com reatribuição, reordenar, preview de uso e pack de impostos.

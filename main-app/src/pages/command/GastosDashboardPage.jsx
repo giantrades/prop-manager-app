@@ -161,12 +161,6 @@ export default function GastosDashboardPage() {
     const recent = txs
       .filter((t) => inPeriod(t.date, period, txs) && (t.kind === 'expense' || ['payout_in', 'rebate', 'income', 'dividend', 'option_premium'].includes(t.kind)))
       .sort((a, b) => (b.date || '').localeCompare(a.date || '')).slice(0, 6);
-    // Saldo em contas (valor único, convertido para a moeda de exibição).
-    let balanceTotal = 0;
-    for (const w of (data.wallets ?? [])) {
-      if (!['bank', 'wallet', 'cash', 'crypto'].includes(w.account.kind)) continue;
-      balanceTotal += w.balance ?? 0; // cru (USD); conversão só na formatação
-    }
     // Cartões de crédito: fatura no período + fatura ABERTA (por fechamento) + uso do limite.
     const cardById = new Map((data.cards ?? []).map((c) => [c.id, c]));
     const cardByName = new Map((data.cards ?? []).map((c) => [c.name, c]));
@@ -270,7 +264,7 @@ export default function GastosDashboardPage() {
       bStatus,
       pending: pendingSummary(periodTxs), bills: pendingBills(periodTxs).slice(0, 5),
       upcoming: upcomingBills(txs, undefined, 15).slice(0, 8), upcomingSum: upcomingSummary(txs, undefined, 15),
-      merchants: merchantRankingPeriod(txs, period, 6), recent, worstRise, goal, balanceTotal, cards,
+      merchants: merchantRankingPeriod(txs, period, 6), recent, worstRise, goal, cards,
       subs: subscriptions(txs).slice(0, 8),
       monthProj: monthProjection(txs, period.mode === 'month' ? (period.ym ?? currentYm()) : currentYm()),
       calendar: expensesCalendar(txs, period.mode === 'month' ? (period.ym ?? currentYm()) : currentYm()),
@@ -326,29 +320,6 @@ export default function GastosDashboardPage() {
         <DashSkeleton cards={6} widgets={4} />
       ) : (
         <>
-          {/* Saldo em contas (topo, estilo Mobills) */}
-          <div className="gd-balance">
-            <span className="gd-label">Saldo em contas</span>
-            <span className={`gd-balance-value ${view.balanceTotal >= 0 ? 'gd-pos' : 'gd-neg'}`}>{fmtMoney(view.balanceTotal, 'USD')}</span>
-            <span className="gd-sub">soma das carteiras/contas (na moeda do app)</span>
-          </div>
-
-          {/* Estado vazio — primeiro uso / período sem movimento */}
-          {view.groups.length === 0 && view.gains.length === 0 && view.recent.length === 0 && (
-            <div className="gd-first">
-              <span className="gd-first-ico"><Sparkles size={18} /></span>
-              <div className="gd-first-txt">
-                <div className="gd-first-title">Comece por aqui</div>
-                <div className="gd-first-sub">Lance sua primeira despesa, defina um orçamento ou importe um extrato bancário.</div>
-              </div>
-              <div className="gd-first-actions">
-                <NavLink className="gd-btn-primary" to="/expenses">Lançar</NavLink>
-                <NavLink className="gd-btn-ghost" to="/gastos/orcamento">Definir orçamento</NavLink>
-                <NavLink className="gd-btn-ghost" to="/gastos/categorias">Categorias</NavLink>
-              </div>
-            </div>
-          )}
-
           {/* KPIs */}
           <div className="gd-cards">
             <div className="gd-card gd-in"><span className="gd-ico-badge gd-pos"><TrendingUp size={15} /></span><span className="gd-label">Entrou no mês</span><span className="gd-value gd-pos">{fmtMoney(view.fc.income, 'USD')}</span><span className="gd-sub"><TrendBadge delta={view.delta.income} /> {view.gains.reduce((s, g) => s + g.count, 0)} lançamento(s)</span><Sparkline values={view.spark.income} color="var(--green, #2ecc71)" /></div>

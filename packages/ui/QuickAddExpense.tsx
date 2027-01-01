@@ -2,7 +2,7 @@
 // Gasto OU ganho; escolher categoria mostra SUBCATEGORIAS ao tocar no pai.
 // Lembra a última conta/categoria (localStorage) e oferece "Repetir último".
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Check, Repeat, ChevronRight, ArrowLeft } from 'lucide-react';
+import { Check, Plus, Repeat, ChevronRight, ArrowLeft } from 'lucide-react';
 import type { Account, CategoryDef } from '@apps/lib/db';
 import { parseAmount } from '@apps/lib/db';
 import { fmtMoney } from './currency';
@@ -125,8 +125,8 @@ export default function QuickAddExpense({
             placeholder="0,00" aria-label="Valor do lançamento rápido"
           />
         </label>
-        <button type="button" className="qa-save" disabled={!canSave} onClick={() => save()} aria-label="Salvar lançamento rápido">
-          <Check size={16} /> Salvar
+        <button type="button" className="qa-save" disabled={!canSave} onClick={() => save()} aria-label="Salvar lançamento rápido" title="Salvar lançamento rápido">
+          <Plus size={18} />
         </button>
         {readLast() && (
           <button type="button" className="qa-repeat" onClick={repeatLast} title="Repetir último lançamento" aria-label="Repetir último lançamento">
@@ -200,7 +200,7 @@ const QA_CSS = `
 .qa-amount-wrap:focus-within { border-color: var(--brand, #7c5cff); }
 .qa-currency { color: var(--muted, #a1a7b3); font-weight: 700; }
 .qa-amount { flex: 1; min-width: 0; background: transparent; border: none; color: var(--text, #e7eaf0); font-size: 18px; font-weight: 800; font-variant-numeric: tabular-nums; outline: none; }
-.qa-save { background: linear-gradient(135deg, #7c5cff, #6d4df2); color: #fff; border: none; border-radius: 11px; font-weight: 800; font-size: 13px; padding: 10px 16px; min-height: 42px; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; box-shadow: 0 6px 16px rgba(124,92,255,0.28); }
+.qa-save { background: linear-gradient(135deg, #7c5cff, #6d4df2); color: #fff; border: none; border-radius: 11px; font-weight: 800; font-size: 13px; padding: 0; width: 44px; min-width: 44px; min-height: 42px; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; box-shadow: 0 6px 16px rgba(124,92,255,0.28); }
 .qa-save:disabled { opacity: 0.5; cursor: not-allowed; }
 .qa-repeat { background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.12); color: var(--text, #e7eaf0); border-radius: 11px; min-width: 42px; min-height: 42px; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
 .qa-repeat:hover { background: rgba(255,255,255,0.08); }

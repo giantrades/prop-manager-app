@@ -11,11 +11,11 @@ import { DashSkeleton, ActionableError } from '@apps/ui/DataState';
 import { fmtMoney } from '@apps/ui/currency';
 import { CATEGORY_ICONS, CATEGORY_COLORS } from '@apps/ui/categoryIcons';
 import {
-  Tag, Gift, Wallet, PiggyBank, Sparkles, TrendingUp, Repeat, Pencil, Trash2,
+  Tag, Gift, Wallet, PiggyBank, TrendingUp, Repeat, Pencil, Trash2,
 } from 'lucide-react';
 import {
   listCategories, getBudgets, saveBudget, budgetStatus, rolloverAmount, getRolloverCats,
-  setRolloverCats, suggestBudget, currentYm, getSavingsGoal, saveSavingsGoal, savingsProgress,
+  setRolloverCats, currentYm, getSavingsGoal, saveSavingsGoal, savingsProgress,
   recurringTemplates, recurringDue, categoryOf,
 } from '@apps/lib/db';
 
@@ -44,7 +44,6 @@ export default function BudgetPage() {
   });
 
   const [editor, setEditor] = useState({ catId: '', amount: '' });
-  const [busy, setBusy] = useState(false);
   const [goalInput, setGoalInput] = useState('');
   const [recForm, setRecForm] = useState(EMPTY_REC_FORM);
   const [recEditingId, setRecEditingId] = useState(null);
@@ -98,9 +97,6 @@ export default function BudgetPage() {
     const lastDay = new Date(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)), 0).getDate();
     const daysLeft = isCurrent ? Math.max(1, lastDay - now.getDate() + 1) : lastDay;
     const perDay = remaining > 0 ? Number((remaining / daysLeft).toFixed(2)) : 0;
-    const suggestions = suggestBudget(data.txs, ym, 3, cats)
-      .filter((s) => !(monthBudgets[s.categoryId] > 0))
-      .slice(0, 8);
     const recurring = recurringTemplates(data.txs)
       .map((t) => ({
         tx: t,
@@ -116,7 +112,7 @@ export default function BudgetPage() {
     const dueForMonth = recurringDue(data.txs, ym);
     return {
       cats, catById, rows, rolloverByCat, totalBudget, totalSpent, remaining, perDay, daysLeft,
-      suggestions, savings: savingsProgress(data.txs, data.savingsGoal ?? {}, ym),
+      savings: savingsProgress(data.txs, data.savingsGoal ?? {}, ym),
       recurring, recurringExpense, recurringIncome, dueForMonth,
     };
   }, [data, ym]);
@@ -139,18 +135,6 @@ export default function BudgetPage() {
     if (!f) return;
     await saveSavingsGoal(f.ds, ym, Number(amount) || 0);
   }, [finance, ym]);
-
-  const applySuggestions = useCallback(async () => {
-    const f = finance;
-    if (!f || !view) return;
-    setBusy(true);
-    try {
-      for (const s of view.suggestions) await saveBudget(f.ds, ym, s.categoryId, s.average);
-      toast(`${view.suggestions.length} meta(s) sugerida(s) aplicada(s).`);
-    } finally {
-      setBusy(false);
-    }
-  }, [finance, view, ym, toast]);
 
   const toggleRollover = useCallback(async (catId) => {
     const f = finance;
@@ -414,7 +398,7 @@ export default function BudgetPage() {
           {/* Metas por categoria */}
           <div className="dash-section">
             <div className="dash-title"><span><PiggyBank size={14} /> Metas por categoria</span><span className="bp-sub">{ym}</span></div>
-            {view.rows.length === 0 && <div className="bp-empty">Sem metas. Defina abaixo ou aplique as sugestões.</div>}
+            {view.rows.length === 0 && <div className="bp-empty">Sem metas. Defina abaixo.</div>}
             {view.rows.map((b) => {
               const cat = view.catById.get(b.categoryId) ?? { name: b.categoryId, icon: 'Tag', color: 'gray' };
               const ro = view.rolloverByCat.get(b.categoryId);
@@ -441,28 +425,6 @@ export default function BudgetPage() {
               <input className="bp-input" type="number" min="0" step="0.01" value={editor.amount} onChange={(e) => setEditor((s) => ({ ...s, amount: e.target.value }))} placeholder="Meta" aria-label="Valor da meta" />
               <button type="button" className="bp-btn" disabled={!editor.catId || !(Number(editor.amount) >= 0)} onClick={() => { doSave(editor.catId, editor.amount); setEditor({ catId: '', amount: '' }); }}>Salvar meta</button>
             </div>
-          </div>
-
-          {/* Sugestões */}
-          <div className="dash-section">
-            <div className="dash-title"><span><Sparkles size={14} /> Sugestões (média 3 meses)</span></div>
-            {view.suggestions.length === 0 ? (
-              <div className="bp-empty">Sem sugestões — todas as categorias com gasto já têm meta.</div>
-            ) : (
-              <>
-                {view.suggestions.map((s) => (
-                  <div key={s.categoryId} className="bp-row">
-                    <CatIcon name={(view.catById.get(s.categoryId) ?? {}).icon} color={(view.catById.get(s.categoryId) ?? {}).color} />
-                    <span className="bp-row-name">{view.catById.get(s.categoryId)?.name ?? s.categoryId}</span>
-                    <span className="bp-row-val">{fmtMoney(s.average, 'USD')}</span>
-                    <button type="button" className="bp-mini" onClick={() => doSave(s.categoryId, s.average)} title={`Usar ${fmtMoney(s.average, 'USD')}`}>usar</button>
-                  </div>
-                ))}
-                <div className="bp-actions">
-                  <button type="button" className="bp-btn" disabled={busy} onClick={applySuggestions}>Aplicar todas as sugestões</button>
-                </div>
-              </>
-            )}
           </div>
 
           {/* Meta de poupança do mês */}
