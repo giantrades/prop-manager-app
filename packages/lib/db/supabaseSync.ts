@@ -10,7 +10,20 @@ import type { SyncedRecord, StoreName } from './types';
 import { SyncEngine, pullAllPages } from './syncEngine';
 import { keyPathFor } from './adapter';
 import { EVENTS } from './events';
+import { nowIso } from './dateUtils';
 import { isSeedDemoRecord, isSeedDemoMeta } from './demoMode';
+import {
+  TOMBSTONES_META_KEY,
+  type TombstoneMap,
+  normalizeTombstones,
+  mergeTombstones,
+  addTombstonesToMap,
+  tombstoneAt,
+  removeTombstone,
+  tombstonesEqual,
+  readTombstones,
+  writeTombstones,
+} from './tombstones';
 
 /** Store -> tabela Supabase. `meta` sincroniza tudo, menos as chaves de device em
  *  `isSyncedMetaKey` (cursores, caches, credenciais da ponte). */
@@ -236,6 +249,10 @@ export interface SupabaseSync {
   pull: () => Promise<PullResult>;
   /** Apaga no Supabase (exclusão local propaga para a nuvem). Retorna quantos foram. */
   remove: (entityType: string, id: string) => Promise<number>;
+  /** Apaga vários registros em lote no Supabase (exclusão em massa). */
+  removeMany: (entityType: string, ids: string[]) => Promise<number>;
+  /** Registra lápides locais imediatamente (impede ressurreição no próximo pull). */
+  noteLocalDelete: (entityType: string, ids: string[]) => void;
   /**
    * Reenvia TODO o banco local para a nuvem (reparo). Use quando o remoto tem lixo/legado
    * e o aparelho é a fonte da verdade — depois os outros aparelhos puxam isso.
@@ -365,6 +382,68 @@ export function createSupabaseSync(
     return 1;
   };
 
+  const removeMany = async (entityType: string, ids: string[]): Promise<number> => {
+    const userId = await getUserId();
+    if (!userId) return 0;
+    const store = ENTITY_BY_STORE[entityType];
+    const table = store ? TABLE_BY_ENTITY[store as StoreName] : undefined;
+    if (!table) return 0;
+    const keyCol = KEY_BY_TABLE[table] ?? 'id';
+    const unique = [...new Set(ids.map((x) => String(x ?? '')).filter(Boolean))];
+    if (unique.length === 0) return 0;
+    let removed = 0;
+    for (let i = 0; i < unique.length; i += 100) {
+      const chunk = unique.slice(i, i + 100);
+      const { error } = await supabase.from(table).delete().eq('user_id', userId).in(keyCol, chunk);
+      if (error) throw new Error(`delete ${table}: ${errText(error)}`);
+      removed += chunk.length;
+    }
+    return removed;
+  };
+
+  // Lápides locais: gravadas em `meta:sync:tombstones` (sincroniza via app_meta)
+  // e mantidas em memória até persistir (evita corrida com um pull logo após excluir).
+  let pendingTombstones: TombstoneMap = {};
+  let tombstoneTimer: ReturnType<typeof setTimeout> | null = null;
+  let tombstoneSaving: Promise<void> | null = null;
+
+  const flushPendingTombstones = async (): Promise<void> => {
+    if (tombstoneTimer) {
+      clearTimeout(tombstoneTimer);
+      tombstoneTimer = null;
+    }
+    if (Object.keys(pendingTombstones).length === 0) {
+      if (tombstoneSaving) await tombstoneSaving;
+      return;
+    }
+    const batch = pendingTombstones;
+    pendingTombstones = {};
+    const run = async () => {
+      try {
+        const current = await readTombstones(ds);
+        const merged = mergeTombstones(current, batch);
+        if (!tombstonesEqual(current, merged)) await writeTombstones(ds, merged);
+      } catch {
+        pendingTombstones = mergeTombstones(pendingTombstones, batch);
+      }
+    };
+    const next = tombstoneSaving ? tombstoneSaving.then(run) : run();
+    tombstoneSaving = next.finally(() => { tombstoneSaving = null; });
+    await next;
+    if (Object.keys(pendingTombstones).length > 0) await flushPendingTombstones();
+  };
+
+  const noteLocalDelete = (entityType: string, ids: string[]): void => {
+    if (!entityType || entityType === 'meta' || !Array.isArray(ids) || ids.length === 0) return;
+    pendingTombstones = addTombstonesToMap(pendingTombstones, entityType, ids, nowIso());
+    if (!tombstoneTimer) {
+      tombstoneTimer = setTimeout(() => {
+        tombstoneTimer = null;
+        void flushPendingTombstones().catch((e) => console.error('[sync] tombstones falhou', e));
+      }, 40);
+    }
+  };
+
   const pull = async (): Promise<PullResult> => {
     const userId = await getUserId();
     if (!userId) {
@@ -379,9 +458,60 @@ export function createSupabaseSync(
     const remoteIdsByStore = new Map<StoreName, Set<string>>();
     const errors: string[] = [];
     const localNewer: Array<{ entityType: string; record: SyncedRecord }> = [];
+    const remoteDeletes = new Map<string, Set<string>>();
+    const queueRemoteDelete = (entityType: string, id: string) => {
+      if (!entityType || !ENTITY_BY_STORE[entityType]) return;
+      const set = remoteDeletes.get(entityType) ?? new Set<string>();
+      set.add(String(id));
+      remoteDeletes.set(entityType, set);
+    };
+    const flushRemoteDeletes = async () => {
+      for (const [entityType, ids] of [...remoteDeletes]) {
+        remoteDeletes.delete(entityType);
+        if (ids.size === 0) continue;
+        try {
+          await removeMany(entityType, [...ids]);
+        } catch (e) {
+          errors.push(`delete ${entityType}: ${errText(e)}`);
+        }
+      }
+    };
     let applied = 0;
     const conflicts = 0;
-    for (const [store, table] of Object.entries(TABLE_BY_ENTITY)) {
+
+    // 1) Persiste/ler lápides locais e remove do Supabase ANTES de buscar
+    //    (exclusão local nunca volta no pull).
+    await flushPendingTombstones();
+    let tombstones: TombstoneMap = await readTombstones(ds);
+    if (Object.keys(pendingTombstones).length > 0) {
+      tombstones = mergeTombstones(tombstones, pendingTombstones);
+    }
+    let tombstonesChanged = false;
+    for (const [entityType, rows] of Object.entries(tombstones)) {
+      const store = ENTITY_BY_STORE[entityType] as StoreName | undefined;
+      if (!store || store === 'meta' || !TABLE_BY_ENTITY[store]) continue;
+      for (const [id, deletedAt] of Object.entries(rows)) {
+        try {
+          const local = await ds.get<SyncedRecord>(store, id);
+          if (local) {
+            const localMs = Date.parse(local.updatedAt);
+            const delMs = Date.parse(deletedAt);
+            if (Number.isFinite(localMs) && Number.isFinite(delMs) && localMs > delMs) {
+              removeTombstone(tombstones, entityType, id);
+              tombstonesChanged = true;
+              continue;
+            }
+          }
+          queueRemoteDelete(entityType, id);
+        } catch { /* noop */ }
+      }
+    }
+    await flushRemoteDeletes();
+
+    // Meta primeiro (para puxar lápides remotas antes de aplicar as demais tabelas).
+    const tableEntries = Object.entries(TABLE_BY_ENTITY).sort(([a], [b]) =>
+      (a === 'meta' ? -1 : b === 'meta' ? 1 : 0));
+    for (const [store, table] of tableEntries) {
       if (!table) continue;
       const storeName = store as StoreName;
       const entityType = STORE_ENTITY[storeName] ?? storeName;
@@ -435,10 +565,36 @@ export function createSupabaseSync(
         }
         // Meta: ignora chaves de device (defesa extra).
         if (storeName === 'meta' && !isSyncedMetaKey((rec as unknown as { key?: string }).key)) continue;
+        // Lápides sincronizadas: MERGE por união (nunca LWW que perca exclusões).
+        if (storeName === 'meta' && (rec as unknown as { key?: string }).key === TOMBSTONES_META_KEY) {
+          const remoteMap = normalizeTombstones((rec as unknown as { value?: unknown }).value);
+          const merged = mergeTombstones(tombstones, remoteMap);
+          if (!tombstonesEqual(tombstones, merged)) {
+            tombstones = merged;
+            tombstonesChanged = true;
+          }
+          continue;
+        }
         // Chave primária real de cada store (prop_extensions usa accountId).
         const key = (rec as unknown as Record<string, unknown>)[keyPathFor(storeName)] ?? rec.id;
         if (key == null) continue;
         try {
+          const rowEntityType = STORE_ENTITY[storeName] ?? storeName;
+          const tbAt = tombstoneAt(tombstones, rowEntityType, String(key));
+          if (tbAt) {
+            const recMs = Date.parse(rec.updatedAt);
+            const tbMs = Date.parse(tbAt);
+            if (!(Number.isFinite(recMs) && Number.isFinite(tbMs) && recMs > tbMs)) {
+              // Registro excluído: não aplica, remove local se ainda existir e apaga no remoto.
+              const local = await ds.get<SyncedRecord>(storeName, String(key));
+              if (local) await ds.remove(storeName, String(key), { source: 'sync:pull' });
+              queueRemoteDelete(rowEntityType, String(key));
+              continue;
+            }
+            // Remoto mais novo que a exclusão (recriado/editado depois): descarta a lápide.
+            removeTombstone(tombstones, rowEntityType, String(key));
+            tombstonesChanged = true;
+          }
           const local = await ds.get<SyncedRecord>(storeName, String(key));
           if (!local) {
             await ds.put(storeName, rec, { source: 'sync:pull', preserveMeta: true });
@@ -467,6 +623,42 @@ export function createSupabaseSync(
         } catch (e) {
           errors.push(`${storeName}/${String(key)}: ${errText(e)}`);
         }
+      }
+      // Depois de puxar meta: aplica lápides (locais + remotas) nas stores locais.
+      if (storeName === 'meta') {
+        for (const tombEntity of Object.keys(tombstones)) {
+          if (tombEntity === 'meta') continue;
+          const targetStore = ENTITY_BY_STORE[tombEntity] as StoreName | undefined;
+          if (!targetStore || !TABLE_BY_ENTITY[targetStore]) continue;
+          const rows = tombstones[tombEntity] ?? {};
+          for (const [id, deletedAt] of Object.entries(rows)) {
+            try {
+              const local = await ds.get<SyncedRecord>(targetStore, id);
+              if (!local) continue;
+              const localMs = Date.parse(local.updatedAt);
+              const delMs = Date.parse(deletedAt);
+              if (Number.isFinite(localMs) && Number.isFinite(delMs) && localMs > delMs) {
+                removeTombstone(tombstones, tombEntity, id);
+                tombstonesChanged = true;
+              } else {
+                await ds.remove(targetStore, id, { source: 'sync:pull' });
+              }
+            } catch (e) {
+              errors.push(`${targetStore}/${id}: ${errText(e)}`);
+            }
+          }
+          if (!tombstones[tombEntity] || Object.keys(tombstones[tombEntity]).length === 0) {
+            delete tombstones[tombEntity];
+          }
+        }
+      }
+    }
+    await flushRemoteDeletes();
+    if (tombstonesChanged) {
+      try {
+        await writeTombstones(ds, tombstones);
+      } catch (e) {
+        errors.push(`tombstones: ${errText(e)}`);
       }
     }
     // Registros locais mais novos que a nuvem: sobem sozinhos (sem botão/ação manual).
@@ -626,7 +818,7 @@ export function createSupabaseSync(
     return { count, entityCounts };
   };
 
-  return { push, pull, remove, pushAll, listConflicts, resolveConflictChoice, subscribe };
+  return { push, pull, remove, removeMany, noteLocalDelete, pushAll, listConflicts, resolveConflictChoice, subscribe };
 }
 
 /** SyncEngine configurado com o push acima. */

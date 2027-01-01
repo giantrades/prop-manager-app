@@ -117,7 +117,12 @@ export default function TradesPage() {
         } catch {
           /* trade já removido do ledger — segue */
         }
-        await f.ds.trades.remove(id);
+      }
+      // Remove os trades em lote (um evento só → lápides + delete em massa na nuvem).
+      if (typeof f.ds.removeMany === 'function') {
+        await f.ds.removeMany('trades', tradeIds, { source: 'local' });
+      } else {
+        for (const id of tradeIds) await f.ds.trades.remove(id);
       }
       load();
     },

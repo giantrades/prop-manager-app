@@ -32,6 +32,10 @@ function mockSupabase() {
           calls.deletes.push({ table, filters: [[k1, v1], [k2, v2]] });
           return { error: null };
         },
+        in: async (k2: string, v2: unknown) => {
+          calls.deletes.push({ table, filters: [[k1, v1], [k2, v2]] });
+          return { error: null };
+        },
       }),
     }),
     select: () => ({
@@ -403,6 +407,56 @@ describe('Fase 6/7 — supabaseSync (borda snake_case)', () => {
     expect(up).toBeDefined();
     expect((up!.rows[0] as Record<string, unknown>).amount).toBe(1000);
     expect(await sync.listConflicts()).toHaveLength(0);
+  });
+
+  it('exclusão local (lápide) não é ressuscitada pelo pull e apaga no remoto', async () => {
+    const { ds } = makeDs();
+    const { supabase, calls } = mockSupabaseWith({
+      transactions: [
+        {
+          id: 't1', user_id: 'u1', account_id: 'w', kind: 'payout_in', amount: 1000,
+          currency: 'USD', date: '2026-01-02T00:00:00Z', updated_at: '2026-01-02T00:00:00Z',
+          device_id: 'dev-B', version: 1,
+        },
+      ],
+    });
+    const sync = createSupabaseSync(supabase as any, ds, async () => 'user-1');
+    sync.noteLocalDelete('transaction', ['t1']);
+    const res = await sync.pull();
+    expect(res.conflicts).toBe(0);
+    expect(await ds.transactions.list()).toHaveLength(0);
+    expect(calls.deletes.some((d) => d.table === 'transactions')).toBe(true);
+    expect(calls.upsert.filter((u) => u.table === 'transactions')).toHaveLength(0);
+  });
+
+  it('lápide vinda de outro aparelho remove o registro local no pull', async () => {
+    const adapter = new MemoryDbAdapter(createMemoryBackend());
+    const bus = new EventBus();
+    const ds = new DataService({ adapter, deviceId: 'dev-sync', bus, channel: null });
+    await adapter.put('transactions', {
+      id: 't1', accountId: 'w', kind: 'payout_in', amount: 1000, currency: 'USD',
+      date: '2026-01-02T00:00:00Z', updatedAt: '2026-01-02T00:00:00Z', deviceId: 'dev-A', version: 1,
+    });
+    const { supabase, calls } = mockSupabaseWith({
+      app_meta: [
+        {
+          id: 'meta:sync:tombstones', user_id: 'u1', key: 'sync:tombstones',
+          value: { transaction: { t1: '2026-02-01T00:00:00Z' } },
+          updated_at: '2026-02-01T00:00:00Z', device_id: 'dev-B', version: 1,
+        },
+      ],
+      transactions: [
+        {
+          id: 't1', user_id: 'u1', account_id: 'w', kind: 'payout_in', amount: 1000,
+          currency: 'USD', date: '2026-01-02T00:00:00Z', updated_at: '2026-01-02T00:00:00Z',
+          device_id: 'dev-A', version: 1,
+        },
+      ],
+    });
+    const sync = createSupabaseSync(supabase as any, ds, async () => 'user-1');
+    await sync.pull();
+    expect(await ds.transactions.list()).toHaveLength(0);
+    expect(calls.deletes.some((d) => d.table === 'transactions')).toBe(true);
   });
 
   it("resolveConflictChoice legado aplica a nuvem e sobe o local", async () => {

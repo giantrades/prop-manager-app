@@ -174,12 +174,12 @@ export function FinanceProvider({ children, adapter = null }) {
         if (payload.source === 'sync:pull' || payload.source === 'restore') return;
         const store = STORE_BY_ENTITY[payload.entityType];
         if (!store || !payload.entityIds) return;
+        const deletedIds = [];
         for (const id of payload.entityIds) {
           const rec = await ds.get(store, id);
           if (!rec) {
-            // EXCLUSÃO local → apaga na nuvem (antes era ignorado: o registro sumia só
-            // aqui e continuava existindo no Supabase e nos outros aparelhos).
-            supabaseSync.remove?.(payload.entityType, String(id)).catch((e) => console.error('[sync] delete falhou', e));
+            // EXCLUSÃO local → lápide local (impede ressurreição) + apaga na nuvem.
+            deletedIds.push(String(id));
             continue;
           }
           // Meta: só sincroniza chaves na whitelist (firms/conexões).
@@ -187,6 +187,17 @@ export function FinanceProvider({ children, adapter = null }) {
           if (payload.entityType === 'meta' && isSeedDemoMeta(rec)) continue;
           if (payload.entityType !== 'meta' && isSeedDemoRecord(store, rec)) continue;
           syncEngine?.enqueue(payload.entityType, rec);
+        }
+        if (deletedIds.length > 0) {
+          supabaseSync.noteLocalDelete?.(payload.entityType, deletedIds);
+          if (typeof supabaseSync.removeMany === 'function') {
+            supabaseSync.removeMany(payload.entityType, deletedIds)
+              .catch((e) => console.error('[sync] delete falhou', e));
+          } else {
+            for (const id of deletedIds) {
+              supabaseSync.remove?.(payload.entityType, id).catch((e) => console.error('[sync] delete falhou', e));
+            }
+          }
         }
       });
 

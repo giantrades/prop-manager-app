@@ -69,59 +69,6 @@ export default function SettingsPage() {
   const finance = useFinance();
   const { currency, setCurrency, rate, setRate } = useCurrency();
   const cloudStatus = useCloudStatus();
-  const { toast } = useToast();
-  const [busy, setBusy] = useState(false);
-  const [syncLog, setSyncLog] = useState('');
-
-  const errText = (e) => {
-    if (!e) return 'erro desconhecido';
-    if (typeof e === 'string') return e;
-    const m = e.message ?? e.details ?? e.hint;
-    if (m) return String(m);
-    try { return JSON.stringify(e); } catch { return String(e); }
-  };
-
-  const pullNow = useCallback(async () => {
-    const f = finance;
-    if (!f?.cloud) { toast('O app ainda está carregando — tente de novo em instantes.', { type: 'warn' }); return; }
-    const pulled = await f.cloud.pull();
-    const lines = [
-      `puxados ${pulled?.applied ?? 0}`,
-      ...Object.entries(pulled?.entityCounts ?? {}).map(([k, v]) => `${k} ${v}`),
-    ];
-    if (pulled?.errors?.length) lines.push(`falhas: ${pulled.errors.slice(0, 3).join(' | ')}`);
-    setSyncLog(lines.join(' · '));
-    return pulled;
-  }, [finance, toast]);
-
-  const pushNow = useCallback(async () => {
-    const f = finance;
-    if (!f?.cloud) { toast('O app ainda está carregando — tente de novo em instantes.', { type: 'warn' }); return; }
-    const pushed = await f.cloud.pushAll();
-    const lines = [
-      `enviados ${pushed?.count ?? 0}`,
-      ...Object.entries(pushed?.entityCounts ?? {}).map(([k, v]) => `${k} ${v}`),
-    ];
-    setSyncLog(lines.join(' · '));
-    return pushed;
-  }, [finance, toast]);
-
-  const runSync = useCallback(async () => {
-    setBusy(true);
-    setSyncLog('');
-    try {
-      try {
-        const p = await pullNow();
-        toast(`Nuvem → aparelho: ${p?.applied ?? 0} registro(s).`, { type: p?.errors?.length ? 'warn' : 'success' });
-      } catch (e) { toast(`Falha ao baixar: ${errText(e)}`, { type: 'error' }); }
-      try {
-        const p = await pushNow();
-        toast(`Aparelho → nuvem: ${p?.count ?? 0} registro(s).`);
-      } catch (e) { toast(`Falha ao enviar: ${errText(e)}`, { type: 'error' }); }
-    } finally {
-      setBusy(false);
-    }
-  }, [pullNow, pushNow, toast]);
 
   const handleLogout = useCallback(async () => {
     await supabase.auth.signOut();
@@ -132,13 +79,16 @@ export default function SettingsPage() {
       <div className="cmd-page-head"><h1 className="cmd-page-title">Settings</h1></div>
       <ModuleTabs module="system" />
 
-      {/* Sincronização com a nuvem — automática, status compacto */}
+      {/* Sincronização com a nuvem — 100% automática, só status */}
       <div className="st-card">
-        <div className="st-title">Sincronização (Supabase)</div>
+        <div className="st-title">Sincronização automática (Supabase)</div>
         <p className="st-hint">
-          Automática nos dois sentidos: o que você salva aqui sobe sozinho e aparece no outro
-          aparelho em poucos segundos (e vice-versa). Se o mesmo registro for alterado nos dois
-          lados, vence automaticamente a versão mais recente — sem botões de conflito.
+          Tudo o que você salva sobe sozinho e aparece no outro aparelho em poucos segundos
+          (e vice-versa). Se o mesmo registro for alterado nos dois lados, vence automaticamente
+          a versão mais recente — não há botões de conflito nem necessidade de sincronizar manualmente.
+          Exclusões também são propagadas: o que você apaga não volta.
+        </p>
+        <p className="st-hint">
           Sincroniza contas, trades, gastos, metas, firms, estratégias, robôs, regras e opções.
           Research Lab e Backtests ficam só neste aparelho (arquivos grandes).
         </p>
@@ -146,22 +96,11 @@ export default function SettingsPage() {
           <div className="st-hint" aria-live="polite">
             {cloudStatus.userId === 'sem-login'
               ? <b>Sessão: sem login (o sync não roda)</b>
-              : <span>Sessão: logada ✓{cloudStatus.email ? ` (${cloudStatus.email})` : ''}</span>}
-            {cloudStatus.at ? ` · último evento ${new Date(cloudStatus.at).toLocaleTimeString('pt-BR')}` : ''}
-            {typeof cloudStatus.applied === 'number' ? ` · puxados ${cloudStatus.applied}` : ''}
-            {typeof cloudStatus.pushed === 'number' ? ` · enviados ${cloudStatus.pushed}` : ''}
+              : <span>Sincronização ativa ✓{cloudStatus.email ? ` (${cloudStatus.email})` : ''}</span>}
+            {cloudStatus.at ? ` · última atividade ${new Date(cloudStatus.at).toLocaleTimeString('pt-BR')}` : ''}
             {cloudStatus.error ? <> · <b className="st-err">erro: {cloudStatus.error}</b></> : ''}
           </div>
         )}
-        {syncLog && <div className="st-hint" aria-live="polite">{syncLog}</div>}
-        <div className="st-actions">
-          <button className="st-btn" disabled={busy || !finance} onClick={runSync}>
-            {busy ? 'Sincronizando…' : 'Forçar sincronização (opcional)'}
-          </button>
-        </div>
-        <p className="st-hint">
-          Você não precisa clicar: isso só força uma checagem agora se quiser reparar algo.
-        </p>
       </div>
 
       {/* Backup extra — recolhido para não poluir */}

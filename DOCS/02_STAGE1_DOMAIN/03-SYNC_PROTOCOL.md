@@ -54,6 +54,9 @@ preservando `updatedAt/deviceId/version`; o local mais novo é mantido e enviado
 mesmo ciclo). A lista manual de conflitos (`meta:sync:conflicts`) e os botões de Settings
 foram removidos; conflitos legados são limpos no próximo pull. Push debounce 1,2s + pull
 realtime 0,5s para propagação quase imediata entre aparelhos.
+**Exclusões**: toda remoção local registra lápide em `meta:sync:tombstones` (sincronizada
+por união via app_meta), apaga no Supabase em lote (`removeMany`) e é reaplicada no pull
+antes de buscar os dados — registro excluído não ressuscita em nenhum aparelho.
 
 ## Multi-tab
 

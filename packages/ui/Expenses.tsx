@@ -32,6 +32,7 @@ import {
   detectCsvColumns, DEFAULT_IMPORT_RULES,
   detectBankProfile, parseStatementLines, reconcileStatement, DEFAULT_BANK_PROFILES,
   cleanOcrLines, guessBankKeyword, correctionsToLearn,
+  PERSONAL_INCOME_KINDS, PERSONAL_EXPENSE_KINDS,
 } from '@apps/lib/db';
 import type { ImportRule, CsvMapping, BankProfile, ParsedStatement, Reconciliation, BankMapEntry } from '@apps/lib/db';
 import QuickAddExpense from './QuickAddExpense';
@@ -315,9 +316,12 @@ export default function Expenses({
     if (catFilter) g = g.filter((x) => x.categoryId === catFilter);
     return g;
   }, [groups, typeFilter, catFilter]);  const monthTxs = useMemo(() => {
-    let list = txs.filter((t) => (t.date || '').slice(0, 7) === key);
-    if (typeFilter === 'income') list = list.filter((t) => ['payout_in', 'rebate', 'income', 'dividend', 'option_premium'].includes(t.kind));
-    if (typeFilter === 'expense') list = list.filter((t) => t.kind === 'expense');
+    // Lançamentos pessoais (Mobills): despesas/receitas pessoais + transferências.
+    // Comissões/swaps/fees de trading e custos de firm ficam no ledger do Trading.
+    let list = txs.filter((t) => (t.date || '').slice(0, 7) === key
+      && (PERSONAL_INCOME_KINDS.has(t.kind) || PERSONAL_EXPENSE_KINDS.has(t.kind) || t.kind === 'transfer'));
+    if (typeFilter === 'income') list = list.filter((t) => PERSONAL_INCOME_KINDS.has(t.kind));
+    if (typeFilter === 'expense') list = list.filter((t) => PERSONAL_EXPENSE_KINDS.has(t.kind));
     if (catFilter) list = list.filter((t) => (categoryOf(t, cats) ?? 'outros') === catFilter);
     // I5 — filtros avançados.
     if (adv.accountId) list = list.filter((t) => t.accountId === adv.accountId);
@@ -393,8 +397,7 @@ export default function Expenses({
       const day = (t.date || '').slice(0, 10);
       const cur = acc.get(day) ?? { day, items: [] as Transaction[], total: 0 };
       cur.items.push(t);
-      if (t.kind === 'expense') cur.total -= Math.abs(t.amount);
-      else if (['payout_in', 'rebate', 'income', 'dividend', 'option_premium'].includes(t.kind)) cur.total += t.amount;
+      cur.total += Number(t.amount) || 0;
       acc.set(day, cur);
     }
     return [...acc.values()].sort((a, b) => b.day.localeCompare(a.day));
@@ -717,7 +720,7 @@ export default function Expenses({
             <span className="ex-sum-ico"><TrendingUp size={16} /></span>
             <span className="ex-sum-label">Receitas</span>
             <span className="ex-sum-value">{fmtMoney(fc.income, currency)}</span>
-            <span className="ex-sum-sub">{gains.reduce((s, g) => s + g.count, 0)} lançamento(s)</span>
+            <span className="ex-sum-sub">{gains.filter((g) => PERSONAL_INCOME_KINDS.has(g.kind)).reduce((s, g) => s + g.count, 0)} lançamento(s)</span>
           </div>
           <div className="ex-sum-card ex-sum-out">
             <span className="ex-sum-ico"><TrendingDown size={16} /></span>
@@ -754,10 +757,10 @@ export default function Expenses({
       )}
 
       {/* Barra principal: mês, tipo, busca, filtros e novo */}
-      <div className="ex-bar">
+      <div className="ex-topbar">
         <div className="ex-monthnav">
           <button className="ex-btn ex-btn-ghost ex-btn-sm" aria-label="Mês anterior" onClick={() => goMonth(-1)}>‹</button>
-          <span className="ex-month">{MONTHS_PT[ym.month - 1]}/{ym.year}</span>
+          <span className="ex-month">{MONTHS_PT[ym.month - 1]}/{String(ym.year).slice(2)}</span>
           <button className="ex-btn ex-btn-ghost ex-btn-sm" aria-label="Próximo mês" onClick={() => goMonth(1)}>›</button>
         </div>
         <div className="ex-typefilter" role="group" aria-label="Tipo">
@@ -770,7 +773,7 @@ export default function Expenses({
           type="search"
           value={q}
           onChange={(e) => setQ(e.target.value)}
-          placeholder="Buscar lançamento…"
+          placeholder="Buscar…"
           aria-label="Buscar lançamento por nota ou categoria"
         />
         <button
@@ -1093,10 +1096,10 @@ export default function Expenses({
           </div>
         ) : (
           dayGroups.map((d) => (
-            <div key={d.day} className="ex-day">
+            <div key={d.day} className="ex-daygroup">
               <div className="ex-day-head">
                 <span className="ex-day-date">{dateLabel(d.day)}</span>
-                <span className={`ex-day-total ${d.total >= 0 ? 'ex-pos-t' : 'ex-neg-t'}`}>{fmtMoney(d.total, currency)}</span>
+                <span className={`ex-day-total${Math.abs(d.total) < 0.005 ? '' : d.total > 0 ? ' ex-pos-t' : ' ex-neg-t'}`}>{fmtMoney(d.total, currency)}</span>
               </div>
               <div className="ex-day-items">
                 {d.items.map((t) => {
@@ -1111,8 +1114,8 @@ export default function Expenses({
                   else if (title !== c.name) parts.push(c.name);
                   if (t.merchant && title !== t.merchant) parts.push(t.merchant);
                   const acct = accounts.find((a) => a.id === t.accountId)?.name;
-                  if (acct) parts.push(acct);
-                  if (t.card) parts.push(t.card);
+                  if (acct && !parts.includes(acct)) parts.push(acct);
+                  if (t.card && !parts.includes(t.card)) parts.push(t.card);
                   if (t.installments) parts.push(`${t.installments.n}/${t.installments.of}`);
                   if (t.tags?.length) parts.push(t.tags.join(', '));
                   const display = income || isTransfer ? incomeMeta : c;
@@ -1612,16 +1615,24 @@ const EX_CSS = `
 @media (max-width: 719px) { .ex-invoice { flex-wrap: wrap; } .ex-invoice-amt { margin-left: auto; } }
 
 /* ── Lançamentos v3 (lista por dia + barra enxuta) ── */
-.ex-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.ex-bar .ex-search { flex: 1 1 200px; max-width: 320px; min-height: 42px; }
+.ex-topbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; background: linear-gradient(180deg, #161b25 0%, #131825 100%); border: 1px solid #1a2232; border-radius: 14px; padding: 10px 12px; box-shadow: 0 8px 20px rgba(0,0,0,0.25); }
+.ex-topbar .ex-search { flex: 1 1 200px; max-width: 320px; min-height: 40px; }
+.ex-topbar .ex-monthnav { background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08); border-radius: 10px; padding: 2px; }
+.ex-topbar .ex-month { min-width: 62px; font-size: 12px; }
+.ex-topbar .ex-typefilter .ex-chip { padding: 6px 9px; font-size: 11px; }
+.ex-topbar .ex-monthnav .ex-btn-sm { border: none; background: transparent; min-height: 34px; padding: 4px 6px; }
+.ex-topbar .ex-typefilter { background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08); border-radius: 10px; padding: 2px; }
+.ex-topbar .ex-typefilter .ex-chip { border: none; background: transparent; min-height: 34px; padding: 6px 12px; border-radius: 8px; }
+.ex-topbar .ex-typefilter .ex-chip.active { background: rgba(124,92,255,0.18); color: var(--text, #e7eaf0); }
+.ex-topbar .ex-btn-ghost { border-color: rgba(255,255,255,0.12); }
 .ex-more { font-size: 12px; color: var(--muted, #a1a7b3); }
 .ex-more > summary { cursor: pointer; font-weight: 700; color: var(--muted, #a1a7b3); width: fit-content; padding: 4px 2px; }
 .ex-more-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
-.ex-day { display: flex; flex-direction: column; gap: 6px; }
-.ex-day + .ex-day { border-top: 1px solid rgba(255,255,255,0.05); padding-top: 12px; margin-top: 6px; }
+.ex-daygroup { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.ex-daygroup + .ex-daygroup { border-top: 1px solid rgba(255,255,255,0.06); padding-top: 12px; margin-top: 6px; }
 .ex-day-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 2px 2px; }
-.ex-day-date { font-size: 11px; font-weight: 800; letter-spacing: 0.3px; text-transform: uppercase; color: var(--muted, #a1a7b3); }
-.ex-day-total { font-size: 12px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.ex-day-date { font-size: 11px; font-weight: 800; letter-spacing: 0.3px; text-transform: uppercase; color: var(--muted, #a1a7b3); white-space: nowrap; }
+.ex-day-total { font-size: 12px; font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .ex-day-items { display: flex; flex-direction: column; gap: 6px; }
 .ex-item { cursor: pointer; }
 .ex-item:hover { background: rgba(255,255,255,0.05); }
@@ -1630,7 +1641,7 @@ const EX_CSS = `
 .ex-item-main { flex: 1; min-width: 0; }
 .ex-item-cat { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; font-size: 13px; font-weight: 600; }
 .ex-item-note { font-size: 12px; color: var(--muted, #a1a7b3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ex-item-right { align-items: flex-end; gap: 6px; }
+.ex-item-right { align-items: flex-end; gap: 6px; flex-shrink: 0; }
 .ex-item-amount { font-size: 14px; font-weight: 800; color: var(--red, #e74c3c); font-variant-numeric: tabular-nums; }
 .ex-item-amount.ex-pos-t { color: var(--green, #2ecc71); }
 .ex-badge { margin-left: 0; }
@@ -1641,8 +1652,48 @@ const EX_CSS = `
 .ex-more-inline > summary { cursor: pointer; font-size: 12px; font-weight: 800; color: var(--text, #e7eaf0); }
 .ex-count { font-size: 12px; color: var(--muted, #a1a7b3); }
 @media (max-width: 719px) {
-  .ex-bar .ex-search { max-width: none; flex: 1 1 100%; }
-  .ex-bar .ex-btn-primary { flex: 1 1 auto; justify-content: center; }
+  .ex-topbar .ex-search { max-width: none; flex: 1 1 100%; }
+  .ex-topbar .ex-btn-primary { flex: 1 1 auto; justify-content: center; }
+}
+
+/* ── Lançamentos v4: visual coeso com o tema (glass neutro + acentos suaves) ── */
+.ex-hero { background: transparent; border: none; box-shadow: none; padding: 0; }
+.ex-summary { gap: 10px; }
+.ex-sum-card,
+.ex-sum-in,
+.ex-sum-out { background: linear-gradient(180deg, #161b25 0%, #131825 100%); border: 1px solid #1a2232; box-shadow: 0 8px 20px rgba(0,0,0,0.22); padding: 14px; }
+.ex-sum-ico { border-radius: 10px; background: rgba(124,92,255,0.10); border: 1px solid rgba(124,92,255,0.22); margin-bottom: 4px; }
+.ex-sum-in .ex-sum-ico { color: var(--green, #2ecc71); background: rgba(46,204,113,0.10); border-color: rgba(46,204,113,0.24); }
+.ex-sum-out .ex-sum-ico { color: var(--red, #e74c3c); background: rgba(231,76,60,0.10); border-color: rgba(231,76,60,0.24); }
+.ex-sum-label { font-size: 11px; letter-spacing: 0.4px; color: var(--muted, #a1a7b3); }
+.ex-sum-value { font-size: 21px; }
+.ex-sum-sub { color: var(--muted, #a1a7b3); }
+.qa-root { background: linear-gradient(180deg, #161b25 0%, #131825 100%); border: 1px solid #1a2232; box-shadow: 0 8px 20px rgba(0,0,0,0.22); }
+.qa-root.qa-expense,
+.qa-root.qa-income { border-color: #1a2232; }
+.qa-kind { background: rgba(255,255,255,0.04); border-color: rgba(255,255,255,0.08); }
+.qa-amount-wrap { background: var(--bg, #0f1218); border-color: var(--soft, #202633); }
+.qa-cat { background: rgba(255,255,255,0.03); border-color: rgba(255,255,255,0.08); color: var(--muted, #a1a7b3); }
+.qa-cat.active { background: rgba(124,92,255,0.14); border-color: rgba(124,92,255,0.35); color: var(--text, #e7eaf0); }
+.qa-select { background: var(--bg, #0f1218); border-color: var(--soft, #202633); }
+.ex-topbar .ex-input { background: var(--bg, #0f1218); border-color: var(--soft, #202633); }
+.ex-topbar .ex-chip { color: var(--muted, #a1a7b3); }
+.ex-topbar .ex-chip:hover { color: var(--text, #e7eaf0); }
+.ex-list .ex-section-title { color: var(--muted, #a1a7b3); }
+.ex-item { transition: background 120ms ease, border-color 120ms ease; }
+.ex-item:hover { border-color: rgba(124,92,255,0.28); }
+.ex-topbar .ex-search { flex: 1 1 60px; min-width: 60px; width: auto; }
+.ex-topbar { gap: 6px; padding: 8px 10px; }
+.ex-topbar .ex-btn { flex-shrink: 0; padding: 8px 12px; }
+.ex-topbar .ex-btn-primary { padding: 8px 14px; }
+.ex-topbar .ex-typefilter,
+.ex-topbar .ex-monthnav { flex-shrink: 0; }
+.ex-topbar .ex-toolbar-spacer { display: none; }
+.ex-topbar .ex-btn-primary { margin-left: auto; }
+.qa-cats { flex-wrap: wrap; overflow-x: visible; padding-bottom: 0; scrollbar-width: none; }
+.qa-cats::-webkit-scrollbar { display: none; }
+@media (max-width: 560px) {
+  .qa-cats { flex-wrap: nowrap; overflow-x: auto; }
 }
 `;
 if (typeof document !== 'undefined' && !document.getElementById('ex-styles')) {

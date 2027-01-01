@@ -52,6 +52,7 @@ export * from './marketCrypto';
 export * from './financialIntelligence';
 export * from './economicCalendar';
 export * from './supabaseSync';
+export * from './tombstones';
 export * from './seedDemo';
 export * from './demoMode';
 export * from './quantowerIngest';

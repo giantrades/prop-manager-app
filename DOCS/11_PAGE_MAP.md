@@ -76,7 +76,7 @@ packages/lib/db/*.ts ................. MOTORES (DataService, DataChainEngine, se
 | `/macro/news` (redirect `/macro/events`) | Market | `macro/MacroNewsPage.jsx` | `market/MacroNews.tsx` | `useNews`, `rankNews` (`news.ts`) |
 | `/macro/rates` (redirect `/macro/vol`, `/macro/curves`) | Market | `macro/MacroRatesVolPage.jsx` | `market/MacroRatesVol.tsx` (juros + crédito + curva + vol numa página) | `useMarketData`, `buildRatesLiquidity`/`buildCreditStress`, `buildYieldCurve`/`buildYieldSpreads`, `buildVolRegime` |
 | `/scanner` | Scanner | `scanner/ScannerScreenerPage.jsx` | `market/MarketScreener.tsx` | `useMarketData` (chave `market`), `buildScreener` (`marketScanner.ts`) |
-| `/settings` | Sistema | `trading/SettingsPage.jsx` | Status + "Forçar sincronização" (opcional) | `supabase`, `useCloudStatus`, `useCurrency` |
+| `/settings` | Sistema | `trading/SettingsPage.jsx` | Status do sync (100% automático, sem botões) | `supabase`, `useCloudStatus`, `useCurrency` |
 | `/settings/notificacoes` | Sistema | `trading/NotificationsSettingsPage.jsx` | Regras de ações/alertas + push | `getActionRules`, `useCommandSnapshot`, `usePush` |
 | `/quantower` | Sistema | `trading/QuantowerPage.jsx` | `ConnectionsManager.jsx` | `quantowerAdapter`, `quantowerIngest.ts` |
 | `/import` | Sistema | `trading/DataPage.jsx` | — | `bankImport.ts`, `importPayouts.ts` |
@@ -167,12 +167,14 @@ packages/lib/db/*.ts ................. MOTORES (DataService, DataChainEngine, se
 - **GastosDashboardPage** — porta de entrada: gasto do mês, orçamento, a pagar, saldo do mês,
   próximas a vencer (15d), projeção de caixa, top categorias, faturas e últimos lançamentos.
   Widgets reordenáveis/ocultáveis (layout no meta `ui:widgets:gastos`) e com tendência (Δ + sparkline).
-- **ExpensesPage** (aba "Lançamentos", `/expenses`) — Gastos estilo Mobills: resumo compacto,
-  Quick Add (≤3 toques), barra enxuta (mês, tipo, busca, filtros, Novo), extrato único agrupado
-  por dia com total diário, pendências consolidadas, recorrentes em bloco recolhido e formulário
-  em sheet (campos avançados em "Mais opções"). Ações secundárias (transferir/importar extrato
-  OFX/CSV/QIF/PDF/foto) ficam em "Mais ações". Sem export CSV. UI `Expenses.tsx` +
-  `QuickAddExpense.tsx`. Testes `expenses.test.ts`, `bankImport.test.ts`, `amount.test.ts`.
+- **ExpensesPage** (aba "Lançamentos", `/expenses`) — Gastos estilo Mobills: só lançamentos
+  pessoais (despesas/receitas pessoais + transferências; fees/swaps/comissões de trading ficam
+  no ledger do Trading), resumo em cards neutros com acento por tipo, Quick Add (≤3 toques),
+  barra única (mês, tipo, busca, filtros, Novo), extrato agrupado por dia com total diário,
+  pendências consolidadas, recorrentes em bloco recolhido e formulário em sheet (campos
+  avançados em "Mais opções"). Ações secundárias (transferir/importar extrato OFX/CSV/QIF/PDF/foto)
+  ficam em "Mais ações". Sem export CSV. UI `Expenses.tsx` + `QuickAddExpense.tsx`.
+  Testes `expenses.test.ts`, `bankImport.test.ts`, `amount.test.ts`.
 - **BudgetPage** (aba "Orçamento", `/gastos/orcamento`) — quanto ainda posso gastar (e por dia),
   sugestão pela média de 3 meses, copiar do mês anterior, visão por grupo e rollover (B1).
 - **CategoriasPage** (aba "Categorias", `/gastos/categorias`) — CRUD (ícone/cor/pai/subcategoria),
@@ -279,11 +281,12 @@ packages/lib/db/*.ts ................. MOTORES (DataService, DataChainEngine, se
   DARF, exposição cambial dedicada.
 
 ### Sistema (âncora `system`) — dashboard `/settings`
-- **SettingsPage** — enxuto: sincronização automática Supabase (status + "Forçar sincronização"
-  opcional; reconciliação 100% automática pela versão mais recente `updatedAt`, sem botões de
-  conflito), backup extra Drive/Proton recolhido, moeda + taxa USD/BRL e conta (Sair). Sem
-  export/import JSON `app-db v3` e sem estratégias/robôs/notificações aqui.
-  **Regra:** config específica de módulo fica no módulo, não aqui.
+- **SettingsPage** — enxuto: status da sincronização automática Supabase (reconciliação 100%
+  automática pela versão mais recente `updatedAt`, lápides de exclusão propagadas entre
+  aparelhos, sem botões de conflito nem botão de sincronizar), backup extra Drive/Proton
+  recolhido, moeda + taxa USD/BRL e conta (Sair). Sem export/import JSON `app-db v3` e sem
+  estratégias/robôs/notificações aqui. **Regra:** config específica de módulo fica no módulo,
+  não aqui.
 - **NotificationsSettingsPage** (`/settings/notificacoes`) — regras de Ações/notificações
   (quais viram alerta na Home/gaveta) e Notificações push + resumo diário.
 - **QuantowerPage** — bridge live + `ConnectionsManager` (conexões/associação de contas).

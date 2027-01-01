@@ -108,7 +108,11 @@ export class DataChainEngine {
     const stale = (await this.ds.transactions.list()).filter(
       (t) => t.ref?.type === 'tradeId' && t.ref.id === tradeId,
     );
-    await Promise.all(stale.map((t) => this.ds.transactions.remove(t.id, { emitChange: false })));
+    // source local com evento: a exclusão das transações do ledger também propaga
+    // para a nuvem (senão elas voltavam no próximo pull).
+    if (stale.length > 0) {
+      await this.ds.transactions.removeMany(stale.map((t) => t.id), { source: 'local' });
+    }
   }
 
   private async affectedAccountIds(trade: Trade): Promise<string[]> {

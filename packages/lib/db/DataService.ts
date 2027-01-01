@@ -255,6 +255,25 @@ export class DataService {
     }
   }
 
+  /** Remove vários registros e emite UM evento com todos os ids (exclusão em lote). */
+  async removeMany(store: StoreName, ids: string[], opts?: WriteOpts): Promise<void> {
+    const unique = [...new Set((ids ?? []).map((x) => String(x ?? '')).filter(Boolean))];
+    if (unique.length === 0) return;
+    for (const id of unique) await this.adapter.delete(store, id);
+    if (this.emitChange && opts?.emitChange !== false) {
+      postDatastoreChange(
+        this.bus,
+        {
+          timestamp: Date.now(),
+          source: opts?.source ?? 'local',
+          entityType: ENTITY_TYPE_BY_STORE[store],
+          entityIds: unique,
+        },
+        this.channel,
+      );
+    }
+  }
+
   /**
    * Limpa uma store COM backup (P0: nunca `clear()` sem runDestructiveWrite).
    * Se falhar, restaura o snapshot e re-lança.
