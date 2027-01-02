@@ -23,11 +23,28 @@ function readLocalRate() {
     return 5.0;
   }
 }
+function readLocalFxMode() {
+  try {
+    return localStorage.getItem('usdBrlMode') === 'manual' ? 'manual' : 'auto';
+  } catch {
+    return 'auto';
+  }
+}
+function readLocalFxAt() {
+  try {
+    return localStorage.getItem('usdBrlAt') || '';
+  } catch {
+    return '';
+  }
+}
 
 export function CurrencyProvider({ children }) {
   const finance = useFinanceOptional();
   const [currency, setCurrencyState] = useState(readLocalCurrency);
   const [rate, setRateState] = useState(readLocalRate);
+  const [fxMode, setFxModeState] = useState(readLocalFxMode);
+  const [fxAt, setFxAtState] = useState(readLocalFxAt);
+  const [fxRefreshTick, setFxRefreshTick] = useState(0);
   const hydrated = useRef(false);
 
   // Hidrata da nuvem quando o DataService estiver pronto (localStorage = cache do 1º paint).
@@ -45,10 +62,19 @@ export function CurrencyProvider({ children }) {
           setCurrencyState(cur.value);
           try { localStorage.setItem('currency', cur.value); } catch { /* noop */ }
         }
-        const r = fx?.value?.rate;
+        const fxVal = fx?.value;
+        const r = fxVal?.rate;
         if (typeof r === 'number' && r > 0) {
           setRateState(r);
           try { localStorage.setItem('usdBrlRate', String(r)); } catch { /* noop */ }
+        }
+        const mode = fxVal?.mode === 'manual' ? 'manual' : 'auto';
+        setFxModeState(mode);
+        try { localStorage.setItem('usdBrlMode', mode); } catch { /* noop */ }
+        const at = typeof fxVal?.at === 'string' ? fxVal.at : '';
+        if (at) {
+          setFxAtState(at);
+          try { localStorage.setItem('usdBrlAt', at); } catch { /* noop */ }
         }
       } catch {
         /* sem meta ainda = mantém o cache local */
@@ -58,6 +84,28 @@ export function CurrencyProvider({ children }) {
     })();
     return () => { alive = false; };
   }, [finance]);
+
+  // Modo automático: busca PTAX venda no BCB (throttle 6h) e reconsulta periodicamente.
+  useEffect(() => {
+    if (!finance?.ds || fxMode !== 'auto') return undefined;
+    let alive = true;
+    const run = async () => {
+      try {
+        const { refreshFxUSD } = await import('@apps/lib/db');
+        const updated = await refreshFxUSD(finance.ds);
+        if (!alive || !updated) return;
+        setRateState(updated.rate);
+        setFxAtState(updated.at);
+        try {
+          localStorage.setItem('usdBrlRate', String(updated.rate));
+          localStorage.setItem('usdBrlAt', updated.at);
+        } catch { /* noop */ }
+      } catch { /* offline: mantém a taxa atual */ }
+    };
+    run();
+    const id = setInterval(run, 30 * 60 * 1000);
+    return () => { alive = false; clearInterval(id); };
+  }, [finance, fxMode, fxRefreshTick]);
 
   const persist = useCallback((key, value) => {
     try {
@@ -77,9 +125,35 @@ export function CurrencyProvider({ children }) {
   const setRate = useCallback((next) => {
     const n = Number(next) || 0;
     setRateState(n);
-    try { localStorage.setItem('usdBrlRate', String(n)); } catch { /* noop */ }
-    if (n > 0) persist(FX_META_KEY, { rate: n, at: new Date().toISOString() });
+    setFxModeState('manual');
+    const at = new Date().toISOString();
+    setFxAtState(at);
+    try {
+      localStorage.setItem('usdBrlRate', String(n));
+      localStorage.setItem('usdBrlMode', 'manual');
+      localStorage.setItem('usdBrlAt', at);
+    } catch { /* noop */ }
+    if (n > 0) persist(FX_META_KEY, { rate: n, at, mode: 'manual', source: 'manual' });
   }, [persist]);
+
+  const setFxMode = useCallback((next) => {
+    const mode = next === 'manual' ? 'manual' : 'auto';
+    setFxModeState(mode);
+    try { localStorage.setItem('usdBrlMode', mode); } catch { /* noop */ }
+    const ds = finance?.ds;
+    if (!ds) return;
+    if (mode === 'manual') {
+      const at = new Date().toISOString();
+      setFxAtState(at);
+      try { localStorage.setItem('usdBrlAt', at); } catch { /* noop */ }
+      if (rate > 0) persist(FX_META_KEY, { rate, at, mode: 'manual', source: 'manual' });
+      return;
+    }
+    // Voltar para automático: mantém a taxa atual até a PTAX chegar; força nova busca.
+    if (rate > 0) persist(FX_META_KEY, { rate, at: fxAt || new Date().toISOString(), mode: 'auto', source: 'bcb-ptax' });
+    try { localStorage.removeItem('fx:USDBRL:fetchedAt'); } catch { /* noop */ }
+    setFxRefreshTick((t) => t + 1);
+  }, [finance, rate, fxAt, persist]);
 
   const format = useMemo(() => (valueUSD) => {
     if (currency === 'USD') return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(valueUSD || 0);
@@ -87,6 +161,6 @@ export function CurrencyProvider({ children }) {
     return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(brl);
   }, [currency, rate]);
 
-  return <CurrencyContext.Provider value={{ currency, setCurrency, rate, setRate, format }}>{children}</CurrencyContext.Provider>;
+  return <CurrencyContext.Provider value={{ currency, setCurrency, rate, setRate, fxMode, setFxMode, fxAt, format }}>{children}</CurrencyContext.Provider>;
 }
 export const useCurrency = () => useContext(CurrencyContext);

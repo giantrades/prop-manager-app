@@ -276,8 +276,11 @@ export interface PortfolioOptions {
 /** Chave meta da taxa USD→BRL (manual, com data — ver A5). */
 export const FX_USD_META_KEY = 'fx:USDBRL';
 
-/** Chave meta da série CDI mensal manual (ver A3). */
+/** Chave meta da série CDI mensal (BCB SGS 4390; ver A3). */
 export const CDI_META_KEY = 'benchmark:cdi';
+const BCB_CDI_URL = 'https://api.bcb.gov.br/dados/serie/bcdata.sgs.4390/dados';
+const CDI_FETCH_TS_KEY = 'benchmark:cdi:fetchedAt';
+const CDI_FETCH_TTL_MS = 12 * 60 * 60 * 1000;
 
 export interface CdiPoint {
   ym: string; // "YYYY-MM"
@@ -301,6 +304,82 @@ export async function saveCdiPoint(ds: DataService, ym: string, pct: number): Pr
   next.sort((a, b) => (a.ym < b.ym ? -1 : 1));
   await ds.meta.setKey(CDI_META_KEY, next);
   return next;
+}
+
+/** BCB SGS 4390 devolve CDI mensal em % (ex.: 1.16) por data dd/mm/aaaa. */
+export function parseCdiSeries(raw: unknown): CdiPoint[] {
+  if (!Array.isArray(raw)) return [];
+  const byYm = new Map<string, number>();
+  for (const row of raw) {
+    if (!row || typeof row !== 'object') continue;
+    const { data, valor } = row as { data?: unknown; valor?: unknown };
+    if (typeof data !== 'string') continue;
+    const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(data.trim());
+    if (!m) continue;
+    const ym = `${m[3]}-${m[2]}`;
+    const pct = Number(String(valor ?? '').replace(',', '.')) / 100;
+    if (!Number.isFinite(pct) || pct < 0) continue;
+    byYm.set(ym, Number(pct.toFixed(6)));
+  }
+  return [...byYm.entries()]
+    .map(([ym, pct]) => ({ ym, pct }))
+    .sort((a, b) => (a.ym < b.ym ? -1 : 1));
+}
+
+/** Busca CDI mensal (últimos `months`) no BCB — sem chave/API paga. */
+export async function fetchCdiSeries(
+  opts: { months?: number; fetchImpl?: typeof fetch; now?: Date } = {},
+): Promise<CdiPoint[]> {
+  const now = opts.now ?? new Date();
+  const months = Math.max(1, Math.min(60, opts.months ?? 24));
+  const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - (months - 1), 1));
+  const end = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 0));
+  const fmt = (d: Date) =>
+    `${String(d.getUTCDate()).padStart(2, '0')}/${String(d.getUTCMonth() + 1).padStart(2, '0')}/${d.getUTCFullYear()}`;
+  const url = `${BCB_CDI_URL}?formato=json&dataInicial=${encodeURIComponent(fmt(start))}&dataFinal=${encodeURIComponent(fmt(end))}`;
+  const fetchImpl = opts.fetchImpl ?? (typeof fetch !== 'undefined' ? fetch : null);
+  if (!fetchImpl) return [];
+  const res = await fetchImpl(url);
+  if (!res.ok) throw new Error(`BCB CDI ${res.status}`);
+  return parseCdiSeries(await res.json());
+}
+
+/**
+ * Atualiza a série CDI no meta (throttle 12h no localStorage; `force` ignora).
+ * Best-effort: falha de rede mantém a série em cache e retorna false.
+ */
+export async function refreshCdiSeries(
+  ds: DataService,
+  opts: { months?: number; fetchImpl?: typeof fetch; now?: Date; force?: boolean } = {},
+): Promise<boolean> {
+  try {
+    if (!opts.force && typeof localStorage !== 'undefined') {
+      const last = Number(localStorage.getItem(CDI_FETCH_TS_KEY) || 0);
+      if (last > 0 && Date.now() - last < CDI_FETCH_TTL_MS) return false;
+    }
+    const fetched = await fetchCdiSeries(opts);
+    if (fetched.length === 0) return false;
+    const existing = await getCdiSeries(ds);
+    const byYm = new Map(existing.map((p) => [p.ym, p.pct]));
+    let changed = false;
+    for (const p of fetched) {
+      if (byYm.get(p.ym) !== p.pct) {
+        byYm.set(p.ym, p.pct);
+        changed = true;
+      }
+    }
+    if (typeof localStorage !== 'undefined') {
+      try { localStorage.setItem(CDI_FETCH_TS_KEY, String(Date.now())); } catch { /* noop */ }
+    }
+    if (!changed) return false;
+    const next = [...byYm.entries()]
+      .map(([ym, pct]) => ({ ym, pct }))
+      .sort((a, b) => (a.ym < b.ym ? -1 : 1));
+    await ds.meta.setKey(CDI_META_KEY, next);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export interface BenchmarkPoint {
@@ -350,10 +429,18 @@ export function applyBenchmark(
   return out;
 }
 
+export type FxMode = 'auto' | 'manual';
+
 export interface FxRate {
   rate: number;
   at: string;
+  mode?: FxMode;
+  source?: string;
 }
+
+const BCB_PTAX_URL = 'https://api.bcb.gov.br/dados/serie/bcdata.sgs.1/dados';
+const FX_FETCH_TS_KEY = 'fx:USDBRL:fetchedAt';
+const FX_FETCH_TTL_MS = 6 * 60 * 60 * 1000;
 
 /**
  * Taxa de exibição (navbar/Settings). Fallback para não existirem DUAS taxas: se o meta
@@ -373,18 +460,102 @@ export async function getFxUSD(ds: DataService): Promise<FxRate | null> {
   const rec = await ds.meta.getKey(FX_USD_META_KEY);
   const v = rec?.value as FxRate | undefined;
   if (v && typeof v.rate === 'number' && v.rate > 0) {
-    return { rate: v.rate, at: typeof v.at === 'string' ? v.at : '' };
+    return {
+      rate: v.rate,
+      at: typeof v.at === 'string' ? v.at : '',
+      mode: v.mode === 'manual' ? 'manual' : 'auto',
+      source: typeof v.source === 'string' ? v.source : undefined,
+    };
   }
   const fb = displayRateFallback();
   // `at` = agora: a taxa da navbar é a vigente, então não deve aparecer como "velha".
-  return fb != null ? { rate: fb, at: nowIso() } : null;
+  return fb != null ? { rate: fb, at: nowIso(), mode: 'auto', source: 'local' } : null;
 }
 
-export async function saveFxUSD(ds: DataService, rate: number): Promise<FxRate> {
+export async function saveFxUSD(
+  ds: DataService,
+  rate: number,
+  opts: { mode?: FxMode; source?: string; at?: string } = {},
+): Promise<FxRate> {
   if (!(rate > 0)) throw new Error('taxa <= 0 PROIBIDA (não inventa câmbio)');
-  const v: FxRate = { rate: Number(rate), at: nowIso() };
+  const v: FxRate = {
+    rate: Number(rate),
+    at: opts.at ?? nowIso(),
+    mode: opts.mode ?? 'manual',
+    source: opts.source ?? (opts.mode === 'auto' ? 'bcb-ptax' : 'manual'),
+  };
   await ds.meta.setKey(FX_USD_META_KEY, v);
   return v;
+}
+
+/** BCB SGS 1 (PTAX venda diária) devolve `{ data: dd/mm/aaaa, valor: "5.6768" }`. */
+export function parsePtaxSeries(raw: unknown): { rate: number; at: string } | null {
+  if (!Array.isArray(raw)) return null;
+  let best: { rate: number; at: string; key: string } | null = null;
+  for (const row of raw) {
+    if (!row || typeof row !== 'object') continue;
+    const { data, valor } = row as { data?: unknown; valor?: unknown };
+    if (typeof data !== 'string') continue;
+    const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(data.trim());
+    if (!m) continue;
+    const rate = Number(String(valor ?? '').replace(',', '.'));
+    if (!(rate > 0) || !Number.isFinite(rate)) continue;
+    const key = `${m[3]}-${m[2]}-${m[1]}`;
+    if (!best || key > best.key) {
+      best = { rate, at: `${key}T12:00:00.000Z`, key };
+    }
+  }
+  return best ? { rate: best.rate, at: best.at } : null;
+}
+
+/** Busca a PTAX venda mais recente (últimos 20 dias) no BCB — sem chave/API paga. */
+export async function fetchPtaxUsd(
+  opts: { fetchImpl?: typeof fetch; now?: Date } = {},
+): Promise<FxRate | null> {
+  const now = opts.now ?? new Date();
+  const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - 20));
+  const fmt = (d: Date) =>
+    `${String(d.getUTCDate()).padStart(2, '0')}/${String(d.getUTCMonth() + 1).padStart(2, '0')}/${d.getUTCFullYear()}`;
+  const url = `${BCB_PTAX_URL}?formato=json&dataInicial=${encodeURIComponent(fmt(start))}&dataFinal=${encodeURIComponent(fmt(now))}`;
+  const fetchImpl = opts.fetchImpl ?? (typeof fetch !== 'undefined' ? fetch : null);
+  if (!fetchImpl) return null;
+  const res = await fetchImpl(url);
+  if (!res.ok) throw new Error(`BCB PTAX ${res.status}`);
+  const parsed = parsePtaxSeries(await res.json());
+  if (!parsed) return null;
+  return { ...parsed, mode: 'auto', source: 'bcb-ptax' };
+}
+
+/**
+ * Atualiza o câmbio automático (PTAX venda; throttle 6h). Não sobrescreve modo manual
+ * salvo no meta. Best-effort: falha de rede mantém a taxa atual.
+ */
+export async function refreshFxUSD(
+  ds: DataService,
+  opts: { force?: boolean; fetchImpl?: typeof fetch; now?: Date } = {},
+): Promise<FxRate | null> {
+  try {
+    const current = await getFxUSD(ds);
+    if (!opts.force && current?.mode === 'manual') return null;
+    if (!opts.force && typeof localStorage !== 'undefined') {
+      const last = Number(localStorage.getItem(FX_FETCH_TS_KEY) || 0);
+      if (last > 0 && Date.now() - last < FX_FETCH_TTL_MS) return null;
+    }
+    const fetched = await fetchPtaxUsd(opts);
+    if (!fetched) return null;
+    if (typeof localStorage !== 'undefined') {
+      try { localStorage.setItem(FX_FETCH_TS_KEY, String(Date.now())); } catch { /* noop */ }
+    }
+    const unchanged = current && current.mode === 'auto' && current.rate === fetched.rate && current.at === fetched.at;
+    if (unchanged) return null;
+    return await saveFxUSD(ds, fetched.rate, {
+      mode: 'auto',
+      source: 'bcb-ptax',
+      at: fetched.at,
+    });
+  } catch {
+    return null;
+  }
 }
 
 /** B1 — provento anunciado (data-com). Vira `dividend` via "marcar como recebido". */

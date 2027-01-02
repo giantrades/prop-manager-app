@@ -67,7 +67,7 @@ function CloudBackupCard() {
 
 export default function SettingsPage() {
   const finance = useFinance();
-  const { currency, setCurrency, rate, setRate } = useCurrency();
+  const { currency, setCurrency, rate, setRate, fxMode, setFxMode, fxAt } = useCurrency();
   const cloudStatus = useCloudStatus();
 
   const handleLogout = useCallback(async () => {
@@ -116,28 +116,36 @@ export default function SettingsPage() {
           <button className={`st-btn${currency === 'USD' ? ' active' : ''}`} onClick={() => setCurrency('USD')}>USD</button>
           <button className={`st-btn${currency === 'BRL' ? ' active' : ''}`} onClick={() => setCurrency('BRL')}>BRL</button>
         </div>
+        <div className="st-row" role="group" aria-label="Modo do câmbio USD para BRL">
+          <button
+            type="button"
+            className={`st-btn${fxMode === 'auto' ? ' active' : ''}`}
+            onClick={() => setFxMode('auto')}
+          >
+            Automático (PTAX)
+          </button>
+          <button
+            type="button"
+            className={`st-btn${fxMode === 'manual' ? ' active' : ''}`}
+            onClick={() => setFxMode('manual')}
+          >
+            Manual
+          </button>
+        </div>
         <label className="st-field">
-          <span className="st-label">USD → BRL</span>
+          <span className="st-label">USD → BRL {fxMode === 'auto' ? '(PTAX venda)' : '(manual)'}</span>
           <input
             className="st-input"
             type="number" step="0.01" min="0"
             value={rate}
             onChange={(e) => setRate(parseFloat(e.target.value || '0') || 0)}
-            onBlur={async () => {
-              // TAXA ÚNICA: grava também no motor (meta fx:USDBRL) para exibição e
-              // cálculos usarem exatamente o mesmo câmbio.
-              try {
-                if (finance?.ds && rate > 0) {
-                  const { saveFxUSD } = await import('@apps/lib/db');
-                  await saveFxUSD(finance.ds, rate);
-                }
-              } catch { /* noop */ }
-            }}
             aria-label="Cotação USD para BRL"
           />
         </label>
         <p className="st-hint">
-          Esse valor é aplicado ao seletor de moeda (USD/BRL) e converte todos os valores do app.
+          {fxMode === 'auto'
+            ? `Atualizado automaticamente pela PTAX venda do Banco Central${fxAt ? ` (${new Date(fxAt).toLocaleDateString('pt-BR')})` : ''}. Editar o valor muda para manual; dá para voltar para Automático quando quiser.`
+            : 'Valor manual em uso. Clique em Automático (PTAX) para voltar a atualizar pelo Banco Central.'}
         </p>
       </div>
 

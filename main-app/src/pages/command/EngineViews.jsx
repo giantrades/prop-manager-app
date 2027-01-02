@@ -25,6 +25,7 @@ import {
   saveBudget,
   saveCategory,
   getFxUSD,
+  refreshCdiSeries,
   currentYm,
   recurringDue,
 } from '@apps/lib/db';
@@ -227,21 +228,21 @@ export function PortfolioPage() {
     return () => clearInterval(id);
   }, [finance, doRefresh]);
 
+  // A3 — CDI mensal buscado automaticamente no BCB (cacheia em meta; não bloqueia a tela).
+  useEffect(() => {
+    if (!finance) return undefined;
+    let alive = true;
+    refreshCdiSeries(finance.ds)
+      .then((changed) => { if (alive && changed) reload(); })
+      .catch(() => {});
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [finance]);
+
   const ageMin = quotes.at ? Math.max(0, Math.round((Date.now() - new Date(quotes.at).getTime()) / 60000)) : null;
 
-  // A3 — CDI manual mensal (série para o benchmark).
-  const [cdiYm, setCdiYm] = useState('');
-  const [cdiPct, setCdiPct] = useState('');
-  // Abas internas do Portfolio: Visão Geral | Posições | Proventos | Alertas | Configurar.
+  // Abas internas do Portfolio: Posições | Proventos | Alertas.
   const [ptab, setPtab] = useState('positions');
-  const handleSaveCdi = useCallback(async () => {
-    const f = financeRef.current;
-    if (!f || !/^\d{4}-\d{2}$/.test(cdiYm) || !(Number(cdiPct) >= 0)) return;
-    const { saveCdiPoint } = await import('@apps/lib/db');
-    await saveCdiPoint(f.ds, cdiYm, Number(cdiPct));
-    setCdiYm('');
-    setCdiPct('');
-  }, [cdiYm, cdiPct]);
 
   // A2 — alertas de preço: salvar/excluir/rearmar + ids disparados p/ UI.
   const [firedIds, setFiredIds] = useState([]);
@@ -393,7 +394,7 @@ export function PortfolioPage() {
       </div>
       <ModuleTabs module="investimentos" />
       <nav className="ws-tabs" aria-label="Seções do portfolio">
-        {[['positions', 'Posições'], ['income', 'Proventos'], ['alerts', 'Alertas'], ['config', 'Configurar']].map(([k, label]) => (
+        {[['positions', 'Posições'], ['income', 'Proventos'], ['alerts', 'Alertas']].map(([k, label]) => (
           <button
             key={k}
             type="button"
@@ -415,7 +416,7 @@ export function PortfolioPage() {
       )}
       {data?.portfolio?.unconverted > 0 && (
         <div className="cmd-warn" role="note">
-          ⚠️ {data.portfolio.unconverted} posição(ões) USD fora dos totais — informe a taxa em Configurar.
+          ⚠️ {data.portfolio.unconverted} posição(ões) USD fora dos totais — informe a taxa em Settings → Moeda.
         </div>
       )}
 
@@ -465,44 +466,6 @@ export function PortfolioPage() {
         />
       )}
 
-      {ptab === 'config' && (
-        <div className="pf-config">
-          {/* Câmbio USD→BRL agora é ÚNICO: definido em Settings → Moeda (e mostrado na
-              Home). Aqui só informamos o valor em uso, sem campo duplicado. */}
-          <div className="cfg-card">
-            <div className="cfg-title">Câmbio USD → BRL</div>
-            <p className="cfg-hint">
-              Definido em <b>Settings → Moeda</b> (é o mesmo usado na navbar, na Home e nos cálculos).
-              {data?.fx != null ? ` Em uso: ${data.fx}` : ''}
-            </p>
-          </div>
-
-          <div className="cfg-card">
-            <div className="cfg-title">CDI mensal (benchmark)</div>
-            <p className="cfg-hint">Série para comparar a evolução do portfolio com o CDI ({(data?.cdi ?? []).length} meses).</p>
-            <div className="cfg-row">
-              <input
-                className="cmd-select" style={{ maxWidth: 120 }}
-                value={cdiYm} onChange={(e) => setCdiYm(e.target.value)}
-                placeholder="AAAA-MM" aria-label="Mês do CDI (AAAA-MM)"
-              />
-              <input
-                className="cmd-select" style={{ maxWidth: 110 }}
-                type="number" min="0" step="0.0001" value={cdiPct}
-                onChange={(e) => setCdiPct(e.target.value)}
-                placeholder="ex.: 0.0087" aria-label="CDI mensal (decimal)"
-              />
-              <button className="cmd-refresh" onClick={handleSaveCdi}>Adicionar CDI</button>
-            </div>
-          </div>
-
-          <div className="cfg-card">
-            <div className="cfg-title">Acompanhamento</div>
-            <p className="cfg-hint">Cadastre as posições em <b>Posições</b> (ativo, quantidade, preço médio, moeda, renda fixa). Alocação e % são derivadas automaticamente do que você cadastra.</p>
-            <button className="cmd-refresh" onClick={() => setPtab('positions')}>Ir para Posições</button>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

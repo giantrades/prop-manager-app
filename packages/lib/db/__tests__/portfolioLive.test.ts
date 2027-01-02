@@ -4,7 +4,7 @@ import { describe, it, expect } from 'vitest';
 import { MemoryDbAdapter, createMemoryBackend } from '../adapter';
 import { DataService } from '../DataService';
 import { EventBus } from '../events';
-import { WealthService, computePortfolio, applyBenchmark, saveCdiPoint, getCdiSeries, stockSalesTaxBase, saveAnnouncedDividend, getAnnouncedDividends, removeAnnouncedDividend, upcomingDividends } from '../wealth';
+import { WealthService, computePortfolio, applyBenchmark, saveCdiPoint, getCdiSeries, parseCdiSeries, fetchCdiSeries, refreshCdiSeries, saveFxUSD, getFxUSD, parsePtaxSeries, fetchPtaxUsd, refreshFxUSD, stockSalesTaxBase, saveAnnouncedDividend, getAnnouncedDividends, removeAnnouncedDividend, upcomingDividends } from '../wealth';
 import type { Position } from '../types';
 
 function makeService() {
@@ -187,6 +187,101 @@ describe('A3 — benchmark CDI (cálculo à mão)', () => {
     ]);
     await expect(saveCdiPoint(ds, '2026', 0.01)).rejects.toThrow();
     await expect(saveCdiPoint(ds, '2026-03', -1)).rejects.toThrow();
+  });
+
+  it('parseCdiSeries converte % mensal do BCB (dd/mm/aaaa) para decimal', () => {
+    expect(parseCdiSeries([
+      { data: '01/01/2026', valor: '1.16' },
+      { data: '01/02/2026', valor: '1,00' },
+      { data: 'lixo', valor: '2' },
+    ])).toEqual([
+      { ym: '2026-01', pct: 0.0116 },
+      { ym: '2026-02', pct: 0.01 },
+    ]);
+  });
+
+  it('fetchCdiSeries consulta BCB SGS 4390 no período', async () => {
+    let called = '';
+    const fetchImpl = async (url: RequestInfo | URL) => {
+      called = String(url);
+      return { ok: true, json: async () => [{ data: '01/01/2026', valor: '1.16' }] } as Response;
+    };
+    const series = await fetchCdiSeries({
+      months: 2,
+      fetchImpl: fetchImpl as typeof fetch,
+      now: new Date('2026-03-15T12:00:00Z'),
+    });
+    expect(called).toContain('bcdata.sgs.4390');
+    expect(called).toContain('dataInicial=');
+    expect(series).toEqual([{ ym: '2026-01', pct: 0.0116 }]);
+  });
+
+  it('refreshCdiSeries mescla no meta e só grava quando muda', async () => {
+    const { ds } = makeService();
+    await saveCdiPoint(ds, '2026-01', 0.005);
+    const fetchImpl = async () => ({
+      ok: true,
+      json: async () => [
+        { data: '01/01/2026', valor: '1.16' },
+        { data: '01/02/2026', valor: '1.00' },
+      ],
+    }) as unknown as Response;
+    expect(await refreshCdiSeries(ds, { fetchImpl: fetchImpl as unknown as typeof fetch, force: true, now: new Date('2026-03-15T12:00:00Z') })).toBe(true);
+    expect(await getCdiSeries(ds)).toEqual([
+      { ym: '2026-01', pct: 0.0116 },
+      { ym: '2026-02', pct: 0.01 },
+    ]);
+    expect(await refreshCdiSeries(ds, { fetchImpl: fetchImpl as unknown as typeof fetch, force: true, now: new Date('2026-03-15T12:00:00Z') })).toBe(false);
+  });
+});
+
+describe('A5 — PTAX automática (BCB SGS 1) com override manual', () => {
+  it('parsePtaxSeries escolhe a data mais recente e aceita vírgula/ponto', () => {
+    expect(parsePtaxSeries([
+      { data: '30/12/2026', valor: '5,6768' },
+      { data: '31/12/2026', valor: '5.6768' },
+      { data: 'lixo', valor: '9' },
+    ])).toEqual({ rate: 5.6768, at: '2026-12-31T12:00:00.000Z' });
+  });
+
+  it('fetchPtaxUsd consulta SGS 1 e marca modo auto', async () => {
+    let called = '';
+    const fetchImpl = async (url: RequestInfo | URL) => {
+      called = String(url);
+      return { ok: true, json: async () => [{ data: '31/12/2026', valor: '5.6768' }] } as Response;
+    };
+    const fx = await fetchPtaxUsd({
+      fetchImpl: fetchImpl as typeof fetch,
+      now: new Date('2027-01-02T12:00:00Z'),
+    });
+    expect(called).toContain('bcdata.sgs.1');
+    expect(fx).toEqual({
+      rate: 5.6768, at: '2026-12-31T12:00:00.000Z', mode: 'auto', source: 'bcb-ptax',
+    });
+  });
+
+  it('refreshFxUSD respeita manual e salva automático quando muda', async () => {
+    const { ds } = makeService();
+    await saveFxUSD(ds, 5.5, { mode: 'manual' });
+    const fetchImpl = async () => ({
+      ok: true,
+      json: async () => [{ data: '31/12/2026', valor: '5.6768' }],
+    }) as unknown as Response;
+    // Manual: não sobrescreve sem force.
+    expect(await refreshFxUSD(ds, { fetchImpl: fetchImpl as unknown as typeof fetch })).toBeNull();
+    expect((await getFxUSD(ds))?.rate).toBe(5.5);
+    // Automático: busca e salva.
+    const updated = await refreshFxUSD(ds, {
+      force: true, fetchImpl: fetchImpl as unknown as typeof fetch,
+      now: new Date('2027-01-02T12:00:00Z'),
+    });
+    expect(updated).toMatchObject({ rate: 5.6768, mode: 'auto', source: 'bcb-ptax' });
+    expect((await getFxUSD(ds))?.rate).toBe(5.6768);
+    // Mesmo valor/fonte = não grava de novo.
+    expect(await refreshFxUSD(ds, {
+      force: true, fetchImpl: fetchImpl as unknown as typeof fetch,
+      now: new Date('2027-01-02T12:00:00Z'),
+    })).toBeNull();
   });
 });
 

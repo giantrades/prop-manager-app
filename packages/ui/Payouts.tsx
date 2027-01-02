@@ -10,7 +10,6 @@ import React, { useMemo, useState } from 'react';
 import { computePayoutSplitByWeight, payoutFormDefaults, payoutNetShares } from '@apps/lib/db';
 import { Search, Plus, Trash2, X, Download, Ghost, Pencil } from 'lucide-react';
 
-const METHODS = ['Pix', 'Payoneer', 'Bank', 'Crypto', 'Wise', 'Other'];
 const STATUSES = ['Pending', 'Approved', 'Paid'];
 const DEFAULT_FIRM_COLOR = '#7c5cff';
 
@@ -99,6 +98,7 @@ export default function Payouts({ payouts = [], accounts = [], firms = [], desti
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<PayoutForm>(() => initialForm([], [], []));
   const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState('');
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [sortKey, setSortKey] = useState('date');
@@ -114,12 +114,11 @@ export default function Payouts({ payouts = [], accounts = [], firms = [], desti
   const firmById = useMemo(() => Object.fromEntries(firmList.map((f) => [f.id, f])), [firmList]);
   // Conta desabilitada/excluída: o nome ainda resolve, mas marca ghost.
   const isGhost = (accountId: string) => !!accountById[accountId]?.disabled;
-  const methodOptions = useMemo(() => {
-    const set = new Set<string>();
-    for (const p of payouts) if (p.method) set.add(p.method);
-    for (const m of METHODS) set.add(m);
-    return [...set];
-  }, [payouts]);
+  const payoutColor = (p: PayoutRow): string => {
+    const share = payoutNetShares(p, accountById).find((s) => s.firmId && firmById[s.firmId]);
+    const firmId = share?.firmId || p.firmId;
+    return (firmId && firmById[firmId]?.color) || DEFAULT_FIRM_COLOR;
+  };
 
   const summary = useMemo(() => {
     const gross = payouts.reduce((s, p) => s + (Number(p.gross) || 0), 0);
@@ -171,6 +170,7 @@ export default function Payouts({ payouts = [], accounts = [], firms = [], desti
   const hasAttribution = selectedAccounts.length > 0 || !!form.firmId;
   const openForm = () => {
     setEditingId(null);
+    setFormError('');
     setForm(initialForm(payouts, accountList, destinationList));
     setShowForm(true);
   };
@@ -194,6 +194,7 @@ export default function Payouts({ payouts = [], accounts = [], firms = [], desti
       ? p.destinationAccountId
       : '';
     setEditingId(p.id);
+    setFormError('');
     setForm({
       gross: grossVal > 0 ? String(grossVal) : '',
       keptPct,
@@ -234,17 +235,42 @@ export default function Payouts({ payouts = [], accounts = [], firms = [], desti
     const derivedFirmId = selectedFirmIds.length === 1 ? selectedFirmIds[0] : '';
     const firmId = form.firmId || derivedFirmId;
     if (accountIds.length === 0 && !firmId) return;
+    const weightMap = selectedAccounts.length > 0
+      ? Object.fromEntries(selectedAccounts.map((a) => [a.id, form.weights[a.id]]))
+      : {};
+    const splitByAccount = computePayoutSplitByWeight(gross, 1 - Number(form.keptPct), weightMap);
+    const fee = gross * (1 - Number(form.keptPct));
+    const original = editingId ? payouts.find((x) => x.id === editingId) : null;
+    const originalDate = (original?.date || original?.updatedAt || '').slice(0, 10);
+    const dateIso = original && originalDate === form.date
+      ? (original.date || new Date().toISOString())
+      : (form.date ? new Date(form.date).toISOString() : new Date().toISOString());
+
+    // Nada mudou? Fecha sem reescrever o ledger (evita travar em "Aplicando…").
+    if (original) {
+      const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+      const sameIds = same([...(original.accountIds ?? [])].sort(), [...accountIds].sort());
+      const unchanged = sameIds
+        && Math.abs(Number(original.gross) - gross) < 0.005
+        && Math.abs(Number(original.fee) - fee) < 0.005
+        && Math.abs(Number(original.net) - net) < 0.005
+        && same(original.splitByAccount ?? {}, splitByAccount)
+        && same(original.firmId ?? '', firmId)
+        && same(original.destinationAccountId ?? '', form.destinationAccountId || '')
+        && same(original.status ?? '', form.status)
+        && same(original.method ?? '', form.method)
+        && same(original.attachments ?? {}, form.attachments)
+        && originalDate === form.date;
+      if (unchanged) {
+        setShowForm(false);
+        setEditingId(null);
+        return;
+      }
+    }
+
     setSaving(true);
+    setFormError('');
     try {
-      const weightMap = selectedAccounts.length > 0
-        ? Object.fromEntries(selectedAccounts.map((a) => [a.id, form.weights[a.id]]))
-        : {};
-      const splitByAccount = computePayoutSplitByWeight(gross, 1 - Number(form.keptPct), weightMap);
-      const original = editingId ? payouts.find((x) => x.id === editingId) : null;
-      const originalDate = (original?.date || original?.updatedAt || '').slice(0, 10);
-      const dateIso = original && originalDate === form.date
-        ? (original.date || new Date().toISOString())
-        : (form.date ? new Date(form.date).toISOString() : new Date().toISOString());
       const payload = {
         id: editingId || `payout-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
         accountIds,
@@ -252,7 +278,7 @@ export default function Payouts({ payouts = [], accounts = [], firms = [], desti
         // '' = gasto imediato/sem conta (não credita nenhuma conta); ausente = legado.
         destinationAccountId: form.destinationAccountId || '',
         gross,
-        fee: gross * (1 - Number(form.keptPct)),
+        fee,
         net,
         splitByAccount,
         status: form.status,
@@ -264,6 +290,8 @@ export default function Payouts({ payouts = [], accounts = [], firms = [], desti
       else await onCreate?.(payload);
       setShowForm(false);
       setEditingId(null);
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : String(err));
     } finally {
       setSaving(false);
     }
@@ -289,8 +317,9 @@ export default function Payouts({ payouts = [], accounts = [], firms = [], desti
     if (!p.destinationAccountId) return null;
     const dest = destinationById[p.destinationAccountId];
     return (
-      <span className="py-dest">
-        → {dest?.name ?? p.destinationAccountId}
+      <span className="py-dest-chip">
+        <span className="py-dest-arrow" aria-hidden="true">→</span>
+        {dest?.name ?? p.destinationAccountId}
       </span>
     );
   };
@@ -405,9 +434,14 @@ export default function Payouts({ payouts = [], accounts = [], firms = [], desti
               </thead>
               <tbody>
                 {filtered.map((p) => (
-                  <tr key={p.id}>
+                  <tr key={p.id} style={{ ['--py-firm-color']: payoutColor(p) } as React.CSSProperties}>
                     <td>{(p.date || p.updatedAt || '').slice(0, 10)}</td>
-                    <td>{renderAttribution(p)}{renderDestination(p)}</td>
+                    <td>
+                      <div className="py-attr-cell">
+                        {renderAttribution(p)}
+                        {renderDestination(p)}
+                      </div>
+                    </td>
                     <td>{p.method}</td>
                     <td><span className={`py-status ${statusClass(p.status)}`}>{p.status}</span></td>
                     <td className="py-num">{fmtMoney(p.gross)}</td>
@@ -426,7 +460,7 @@ export default function Payouts({ payouts = [], accounts = [], firms = [], desti
           </div>
           <div className="py-cards">
             {filtered.map((p) => (
-              <div key={p.id} className="py-card">
+              <div key={p.id} className="py-card" style={{ ['--py-firm-color']: payoutColor(p) } as React.CSSProperties}>
                 <div className="py-card-head">
                   <span className="py-card-date">{(p.date || p.updatedAt || '').slice(0, 10)}</span>
                   <span className={`py-status ${statusClass(p.status)}`}>{p.status}</span>
@@ -455,35 +489,31 @@ export default function Payouts({ payouts = [], accounts = [], firms = [], desti
               <button className="py-icon-btn" onClick={() => setShowForm(false)} aria-label="Fechar"><X size={16} /></button>
             </div>
             <div className="py-form">
-              <div className="py-grid">
+              <div className="py-grid py-grid-2">
                 <label className="py-field"><span className="py-label">Gross ($)</span>
                   <input className="py-input" type="number" step="0.01" value={form.gross} onChange={(e) => setForm((f) => ({ ...f, gross: e.target.value }))} placeholder="0.00" />
                 </label>
-                <label className="py-field"><span className="py-label">Sua parte (decimal, ex. 0.8 = 80% fica comigo · 20% fee)</span>
-                  <input className="py-input" type="number" step="0.01" value={form.keptPct} onChange={(e) => setForm((f) => ({ ...f, keptPct: Number(e.target.value) }))} />
-                </label>
-                <label className="py-field"><span className="py-label">Método</span>
-                  <input className="py-input" list="py-methods" value={form.method} onChange={(e) => setForm((f) => ({ ...f, method: e.target.value }))} placeholder="Ex.: Pix, Rise…" />
-                  <datalist id="py-methods">{methodOptions.map((m) => <option key={m} value={m} />)}</datalist>
-                </label>
-                <label className="py-field"><span className="py-label">Status</span>
-                  <select className="py-input" value={form.status} onChange={(e) => setForm((f) => ({ ...f, status: e.target.value }))}>
-                    {STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
-                  </select>
-                </label>
-                <label className="py-field"><span className="py-label">Data</span>
-                  <input className="py-input" type="date" value={form.date} onChange={(e) => setForm((f) => ({ ...f, date: e.target.value }))} />
-                </label>
-                <label className="py-field"><span className="py-label">Firm (opcional — use para payout sem conta)</span>
-                  <select className="py-input" value={form.firmId} onChange={(e) => setForm((f) => ({ ...f, firmId: e.target.value }))} aria-label="Firm do payout">
-                    <option value="">Sem firm (usar conta)</option>
-                    {firmList.map((firm) => <option key={firm.id} value={firm.id}>{firm.name}</option>)}
-                  </select>
+                <label className="py-field"><span className="py-label">Sua parte (%)</span>
+                  <div className="py-pct-wrap">
+                    <input
+                      className="py-input py-pct-input"
+                      type="number"
+                      min="0"
+                      max="100"
+                      step="0.01"
+                      value={Math.round(Number(form.keptPct) * 10000) / 100}
+                      onChange={(e) => setForm((f) => ({ ...f, keptPct: (Number(e.target.value) || 0) / 100 }))}
+                    />
+                    <span className="py-pct-suffix">%</span>
+                  </div>
                 </label>
               </div>
 
-              <label className="py-field">
-                <span className="py-label">Conta de destino (opcional)</span>
+              <div className="py-dest-box">
+                <div className="py-dest-info">
+                  <span className="py-label">Conta de destino</span>
+                  <span className="py-hint">Onde o líquido cai · N/A = gasto imediato</span>
+                </div>
                 <select
                   className="py-input"
                   value={form.destinationAccountId}
@@ -497,13 +527,32 @@ export default function Payouts({ payouts = [], accounts = [], firms = [], desti
                     </option>
                   ))}
                 </select>
-                <span className="py-hint">N/A = gasto imediato (não entra no patrimônio). Com conta, o líquido entra no saldo dela.</span>
-              </label>
+              </div>
+
+              <div className="py-grid py-grid-2">
+                <label className="py-field"><span className="py-label">Status</span>
+                  <select className="py-input" value={form.status} onChange={(e) => setForm((f) => ({ ...f, status: e.target.value }))}>
+                    {STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
+                  </select>
+                </label>
+                <label className="py-field"><span className="py-label">Data</span>
+                  <input className="py-input" type="date" value={form.date} onChange={(e) => setForm((f) => ({ ...f, date: e.target.value }))} />
+                </label>
+                <label className="py-field"><span className="py-label">Método</span>
+                  <input className="py-input" value={form.method} onChange={(e) => setForm((f) => ({ ...f, method: e.target.value }))} placeholder="Ex.: Pix, Rise…" />
+                </label>
+                <label className="py-field"><span className="py-label">Firm</span>
+                  <select className="py-input" value={form.firmId} onChange={(e) => setForm((f) => ({ ...f, firmId: e.target.value }))} aria-label="Firm do payout">
+                    <option value="">Sem firm</option>
+                    {firmList.map((firm) => <option key={firm.id} value={firm.id}>{firm.name}</option>)}
+                  </select>
+                </label>
+              </div>
 
               <div className="py-split">
-                <div className="py-split-title">Contas (marque e defina o peso) — divisão por peso</div>
-                <div className="py-hint">Se perdeu a conta, deixe todas desmarcadas e escolha a <b>Firm</b> acima: o payout continua nos gráficos por firm.</div>
-                {selectableAccounts.length === 0 && <div className="py-hint">Nenhuma conta prop disponível — selecione uma Firm acima para lançar sem conta.</div>}
+                <div className="py-split-title">Contas de origem</div>
+                <div className="py-hint">Marque e defina o peso. Sem conta? Use a Firm acima.</div>
+                {selectableAccounts.length === 0 && <div className="py-hint">Nenhuma conta prop disponível.</div>}
                 {selectableAccounts.map((a) => {
                   const on = (form.weights[a.id] ?? 0) > 0;
                   const firm = a.firmId ? firmById[a.firmId] : null;
@@ -552,6 +601,7 @@ export default function Payouts({ payouts = [], accounts = [], firms = [], desti
               {!hasAttribution && (
                 <div className="py-hint py-warn" role="status">Selecione ao menos uma conta ou uma firm.</div>
               )}
+              {formError && <div className="py-hint py-warn" role="alert">Erro ao salvar: {formError}</div>}
               <div className="py-actions">
                 <button className="py-btn py-btn-primary" onClick={handleSubmit} disabled={saving || !form.gross || Number(form.gross) <= 0 || !hasAttribution}>{saving ? 'Aplicando…' : editingId ? 'Salvar alterações' : 'Criar e aplicar'}</button>
                 <button className="py-btn" onClick={() => { setShowForm(false); setEditingId(null); }}>Cancelar</button>
@@ -598,7 +648,10 @@ const PY_CSS = `
 .py-neg { color: var(--red, #e74c3c); }
 .py-acct-chip { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; margin-right: 6px; white-space: nowrap; }
 .py-row-actions { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
-.py-dest { display: inline-flex; align-items: center; font-size: 11px; color: var(--muted, #a1a7b3); margin-left: 6px; white-space: nowrap; }
+.py-attr-cell { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; }
+.py-dest-chip { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: var(--text, #e7eaf0); padding: 2px 7px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.14); background: rgba(255,255,255,0.04); white-space: nowrap; }
+.py-dest-arrow { color: var(--muted, #a1a7b3); }
+.py-table tbody tr td:first-child { border-left: 3px solid var(--py-firm-color, transparent); padding-left: 10px; }
 .py-ghost { color: #c9b8ff; flex-shrink: 0; }
 .py-status { font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.3px; padding: 3px 8px; border-radius: 999px; border: 1px solid; }
 .py-st-paid { color: var(--green, #2ecc71); border-color: rgba(46,204,113,0.45); background: rgba(46,204,113,0.1); }
@@ -617,7 +670,14 @@ const PY_CSS = `
 
 .py-form { background: rgba(255,255,255,0.02); border: 1px solid rgba(255,255,255,0.07); border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 14px; }
 .py-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.py-grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .py-field { display: flex; flex-direction: column; gap: 4px; }
+.py-pct-wrap { position: relative; display: flex; align-items: center; }
+.py-pct-input { padding-right: 30px; }
+.py-pct-suffix { position: absolute; right: 12px; font-size: 12px; color: var(--muted, #a1a7b3); pointer-events: none; }
+.py-dest-box { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 12px; align-items: center; padding: 12px; border: 1px solid rgba(124,92,255,0.22); background: rgba(124,92,255,0.06); border-radius: 12px; }
+.py-dest-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.py-dest-box .py-input { background: rgba(255,255,255,0.05); }
 .py-label { font-size: 11px; color: var(--muted, #a1a7b3); text-transform: uppercase; letter-spacing: 0.4px; }
 .py-input { background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.1); border-radius: 10px; padding: 9px 12px; color: var(--text, #e7eaf0); font-size: 13px; min-height: 40px; width: 100%; font-family: inherit; }
 .py-input:focus { outline: none; border-color: var(--brand, #7c5cff); }
@@ -648,9 +708,10 @@ const PY_CSS = `
 @media (max-width: 900px) {
   .py-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .py-grid { grid-template-columns: 1fr; }
+  .py-dest-box { grid-template-columns: 1fr; }
   .py-table-wrap { display: none; }
   .py-cards { display: flex; flex-direction: column; gap: 10px; }
-  .py-card { background: linear-gradient(180deg, #161b25 0%, #131825 100%); border: 1px solid #1a2232; border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 8px; }
+  .py-card { background: linear-gradient(180deg, #161b25 0%, #131825 100%); border: 1px solid #1a2232; border-left: 3px solid var(--py-firm-color, transparent); border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 8px; }
   .py-card-head { display: flex; justify-content: space-between; align-items: center; }
   .py-card-date { font-size: 12px; color: var(--muted, #a1a7b3); }
   .py-card-net { font-size: 20px; font-weight: 800; font-variant-numeric: tabular-nums; }

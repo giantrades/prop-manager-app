@@ -3,7 +3,7 @@
 // maiores posições. O gerenciamento fica na página Portfolio (abas). Composição pura.
 import { fmtMoney as fmtMoneyShared } from '@apps/ui/currency';
 function fmtMoney(v, cur = 'R$') { return fmtMoneyShared(v, cur); }
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo } from 'react';
 import { NavLink } from 'react-router-dom';
 import { ResponsiveContainer, BarChart, Bar, LineChart as RLineChart, Line, Treemap, Cell, XAxis, YAxis, CartesianGrid, Tooltip } from 'recharts';
 import {
@@ -20,7 +20,7 @@ import Portfolio from '@apps/ui/Portfolio';
 import OptionIncome from '@apps/ui/options/OptionIncome';
 import OptionIncomeDetail from '@apps/ui/options/OptionIncomeDetail';
 import {
-  applyBenchmark, getCdiSeries, computeDcaFromTransactions, inPeriod, relativeSeries,
+  applyBenchmark, getCdiSeries, refreshCdiSeries, computeDcaFromTransactions, inPeriod, relativeSeries,
   dividendHistory, dividendIncomeByMonth, dividendByAsset, getAnnouncedDividends, upcomingDividends,
   tradeNetPnl, payoutFeeByIncomeTxId, personalIncomeAmount,
 } from '@apps/lib/db';
@@ -43,7 +43,7 @@ const CLASS_META = {
 export default function InvestmentsDashboardPage() {
   const { period, setPeriod } = usePeriod();
   const drawer = useEntityDrawer();
-  const { loading, data, error, reload } = useEngineData(async (f) => {
+  const { loading, data, error, reload, finance } = useEngineData(async (f) => {
     const [nw, snapshots, portfolio, positions, allocation, accounts, payouts, txs, trades, histRec, cdi] = await Promise.all([
       f.wealth.netWorth(),
       f.wealth.netWorthSeries(),
@@ -62,6 +62,17 @@ export default function InvestmentsDashboardPage() {
     const announced = upcomingDividends(await getAnnouncedDividends(f.ds));
     return { nw, snapshots, portfolio, positions, top, payouts, allocation, accounts, history, benchmark: applyBenchmark(history, cdi), relative: relativeSeries(history, cdi), dca: computeDcaFromTransactions(txs), txs, trades, dividends: dividendHistory(txs), announced };
   });
+
+  // CDI mensal automático (BCB SGS 4390); cacheia em meta e não bloqueia a tela.
+  useEffect(() => {
+    if (!finance) return undefined;
+    let alive = true;
+    refreshCdiSeries(finance.ds)
+      .then((changed) => { if (alive && changed) reload(); })
+      .catch(() => {});
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [finance]);
 
   const pf = data?.portfolio;
 

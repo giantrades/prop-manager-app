@@ -54,7 +54,20 @@ export default function PayoutsPage() {
     const existing = await f.ds.payouts.get(payout.id);
     const next = { ...(existing || {}), ...payout };
     await f.ds.payouts.put(next, { source: 'local' });
-    await f.chain.updatePayout(next);
+    // Só reescreve o ledger se algo financeiro (valor/data/destino/contas/firm) mudou.
+    const ledgerSig = (p) => JSON.stringify({
+      accountIds: [...(p?.accountIds ?? [])].sort(),
+      firmId: p?.firmId ?? '',
+      destinationAccountId: p?.destinationAccountId ?? '',
+      gross: Number(p?.gross) || 0,
+      fee: Number(p?.fee) || 0,
+      net: Number(p?.net) || 0,
+      splitByAccount: p?.splitByAccount ?? {},
+      date: String(p?.date || '').slice(0, 10),
+    });
+    if (ledgerSig(existing) !== ledgerSig(next)) {
+      await f.chain.updatePayout(next);
+    }
     load();
   }, [load]);
 
