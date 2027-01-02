@@ -180,6 +180,58 @@ describe('DataChainEngine.applyPayout — payout sem conta (firm-only)', () => {
     expect(txs.find((t) => t.kind === 'fee')).toMatchObject({ accountId: 'acct-wallet', amount: -2000 });
     expect(txs.filter((t) => t.accountId === 'acct-wallet').reduce((s, t) => s + t.amount, 0)).toBe(8000);
   });
+
+  it('updatePayout remove lançamentos antigos e recria com novo valor/destino; deletePayout limpa tudo', async () => {
+    const adapter = new MemoryDbAdapter(createMemoryBackend());
+    const bus = new EventBus();
+    const ds = new DataService({ adapter, deviceId: 'dev-test', bus, channel: null });
+    const chain = new DataChainEngine(ds);
+    const base: Payout = {
+      id: 'payout-edit', accountIds: ['acct-prop'], firmId: 'firm-ftmo',
+      destinationAccountId: 'acct-wallet-a',
+      gross: 1000, fee: 200, net: 800,
+      splitByAccount: { 'acct-prop': { gross: 1000, net: 800, fee: 200 } },
+      status: 'Paid', method: 'Pix', attachments: {}, date: '2026-03-10T12:00:00Z',
+      updatedAt: '2026-03-10T12:00:00Z', deviceId: 'dev-test', version: 0,
+    };
+    await chain.applyPayout(base);
+    const updated: Payout = {
+      ...base,
+      destinationAccountId: 'acct-wallet-b',
+      gross: 2000, fee: 400, net: 1600,
+      splitByAccount: { 'acct-prop': { gross: 2000, net: 1600, fee: 400 } },
+      method: 'Bank',
+    };
+    await chain.updatePayout(updated);
+    let txs = await ds.transactions.list();
+    expect(txs.find((t) => t.kind === 'payout_in')).toMatchObject({ accountId: 'acct-wallet-b', amount: 2000 });
+    expect(txs.find((t) => t.kind === 'fee')).toMatchObject({ accountId: 'acct-wallet-b', amount: -400 });
+    expect(txs.some((t) => t.accountId === 'acct-wallet-a')).toBe(false);
+    expect(txs).toHaveLength(2);
+
+    await chain.deletePayout('payout-edit');
+    txs = await ds.transactions.list();
+    expect(txs).toHaveLength(0);
+  });
+
+  it('destinationAccountId vazio (gasto imediato) não credita a conta de origem', async () => {
+    const adapter = new MemoryDbAdapter(createMemoryBackend());
+    const bus = new EventBus();
+    const ds = new DataService({ adapter, deviceId: 'dev-test', bus, channel: null });
+    const chain = new DataChainEngine(ds);
+    const payout: Payout = {
+      id: 'payout-imediato', accountIds: ['acct-prop'], firmId: 'firm-ftmo',
+      destinationAccountId: '',
+      gross: 1000, fee: 200, net: 800,
+      splitByAccount: { 'acct-prop': { gross: 1000, net: 800, fee: 200 } },
+      status: 'Paid', method: 'Pix', attachments: {}, date: '2026-03-10T12:00:00Z',
+      updatedAt: '2026-03-10T12:00:00Z', deviceId: 'dev-test', version: 0,
+    };
+    await chain.applyPayout(payout);
+    const txs = await ds.transactions.list();
+    expect(txs.every((t) => t.accountId === '')).toBe(true);
+    expect(txs.find((t) => t.kind === 'payout_in')?.firmId).toBe('acct-prop');
+  });
 });
 
 describe('Payout líquido nos agregadores pessoais (gross − fee)', () => {
@@ -214,7 +266,7 @@ describe('Payout líquido nos agregadores pessoais (gross − fee)', () => {
     expect(lifestyleCoverage(txs, '2026-03')).toMatchObject({ payouts: 8000, income: 8000 });
   });
 
-  it('netWorth conta payout Paid não creditado em caixa, sem duplicar quando creditado', () => {
+  it('netWorth só conta payout Paid pela conta de destino; sem destino não vira patrimônio', () => {
     const wallet: Account = {
       id: 'acct-wallet', kind: 'wallet', name: 'Wise', currency: 'USD', hidden: false, defaultWeight: 1,
       updatedAt: '2026-03-01T00:00:00Z', deviceId: 'dev-test', version: 0,
@@ -225,14 +277,14 @@ describe('Payout líquido nos agregadores pessoais (gross − fee)', () => {
       updatedAt: '2026-03-10T12:00:00Z', deviceId: 'dev-test', version: 0,
     } as Payout;
 
-    // Sem crédito em conta de caixa (conta prop/sem conta): entra no cash.
+    // Pago sem crédito em conta de caixa (sem destino / gasto imediato): não é patrimônio.
     const uncredited = computeNetWorth({
       accounts: [], transactions: [], positions: [], payouts: [paid], now: '2026-07-01T12:00:00Z',
     });
-    expect(uncredited.components.cash).toBe(8000);
-    expect(uncredited.netWorth).toBe(8000);
+    expect(uncredited.components.cash).toBe(0);
+    expect(uncredited.netWorth).toBe(0);
 
-    // Creditado numa wallet (gross + fee = net no ledger): conta uma única vez.
+    // Creditado numa wallet (gross + fee = net no ledger): entra no cash.
     const txIn: Transaction = {
       id: 'p-paid:acct-wallet:payout_in', accountId: 'acct-wallet', kind: 'payout_in', amount: 10000,
       currency: 'USD', date: '2026-03-10T12:00:00Z', ref: { type: 'payoutId', id: 'p-paid' },

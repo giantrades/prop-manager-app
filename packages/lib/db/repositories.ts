@@ -61,6 +61,10 @@ export class BaseRepository<T extends SyncedRecord> {
     return this.ds.remove(this.store, id, opts);
   }
 
+  removeMany(ids: string[], opts?: WriteOpts): Promise<void> {
+    return this.ds.removeMany(this.store, ids, opts);
+  }
+
   queryByIndex(
     indexName: string,
     query?: IDBKeyRange | string | number | null,

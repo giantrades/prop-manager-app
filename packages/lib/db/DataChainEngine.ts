@@ -274,7 +274,11 @@ export class DataChainEngine {
     if (opts?.rate != null && opts.rate <= 0) {
       throw new Error('rate=0 PROIBIDO no payout (zera cálculo silenciosamente)');
     }
-    const primaryAccountId = opts?.destinationAccountId ?? payout.destinationAccountId ?? payout.accountIds?.[0];
+    // `destinationAccountId === ''` = explícito "sem conta / gasto imediato": não credita
+    // nenhuma conta. Só cai no fallback legado (primeira conta) quando o campo nem existe.
+    const explicitDestination = payout.destinationAccountId;
+    const primaryAccountId = opts?.destinationAccountId
+      ?? (explicitDestination !== undefined ? explicitDestination : payout.accountIds?.[0]);
     const currency = await this.resolveCurrency(primaryAccountId);
     const records: Transaction[] = [];
     let totalNet = 0;
@@ -322,5 +326,29 @@ export class DataChainEngine {
 
     await this.ds.transactions.bulkPut(records, { source: 'local' });
     return { transactionIds: records.map((r) => r.id), totalNet, totalFee };
+  }
+
+  /**
+   * Reaplica um payout editado: remove os lançamentos antigos de payout_in/fee
+   * (mantém alocações) e recria com os novos valores/destino/data.
+   */
+  async updatePayout(payout: Payout): Promise<PayoutApplyResult> {
+    const txs = await this.ds.transactions.list();
+    const stale = txs.filter(
+      (t) => t.ref?.type === 'payoutId' && t.ref.id === payout.id && (t.kind === 'payout_in' || t.kind === 'fee'),
+    );
+    if (stale.length > 0) {
+      await this.ds.transactions.removeMany(stale.map((t) => t.id), { source: 'local' });
+    }
+    return this.applyPayout(payout);
+  }
+
+  /** Remove um payout do ledger (todos os lançamentos ligados a ele). */
+  async deletePayout(payoutId: string): Promise<void> {
+    const txs = await this.ds.transactions.list();
+    const stale = txs.filter((t) => t.ref?.type === 'payoutId' && t.ref.id === payoutId);
+    if (stale.length > 0) {
+      await this.ds.transactions.removeMany(stale.map((t) => t.id), { source: 'local' });
+    }
   }
 }

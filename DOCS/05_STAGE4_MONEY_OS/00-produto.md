@@ -68,6 +68,11 @@ FIRM E8
 - `WidgetGrid`: sem barra “Restaurar padrão”; o reset é um botão pequeno de seta ao lado
   do seletor de período (`WidgetResetButton`), sem tooltip.
 - `Payout.destinationAccountId` (migration `026_payouts_destination_account_id`): conta de
-  destino do líquido (wallet/banco/cash/crypto/outra conta). `applyPayout` credita o
-  ledger nessa conta (gross + fee negativa = net); o form pré-preenche o destino do
-  último payout e o payout mostra `→ conta destino` na lista.
+  destino do líquido (opcional; N/A = gasto imediato, não entra no patrimônio).
+  `applyPayout` credita o ledger nessa conta (gross + fee negativa = net); o form
+  pré-preenche o destino do último payout e o payout mostra `→ conta destino` na lista.
+- Payouts são editáveis na lista (lápis): o form reabre preenchido; salvar atualiza o
+  `Payout` e `DataChainEngine.updatePayout` remove os `payout_in`/`fee` antigos e
+  reaplica no ledger (novo valor/data/destino/firm). Excluir payout limpa também os
+  lançamentos ligados a ele (`deletePayout`). Payout Pago sem destino NÃO entra no
+  patrimônio (gasto imediato); só entra pela conta de destino escolhida.

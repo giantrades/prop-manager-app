@@ -48,10 +48,21 @@ export default function PayoutsPage() {
     load();
   }, [load]);
 
+  const handleUpdate = useCallback(async (payout) => {
+    const f = financeRef.current;
+    if (!f) return;
+    const existing = await f.ds.payouts.get(payout.id);
+    const next = { ...(existing || {}), ...payout };
+    await f.ds.payouts.put(next, { source: 'local' });
+    await f.chain.updatePayout(next);
+    load();
+  }, [load]);
+
   const handleDelete = useCallback(async (payoutId) => {
     const f = financeRef.current;
     if (!f) return;
-    await f.ds.payouts.remove(payoutId);
+    await f.chain.deletePayout(payoutId);
+    await f.ds.payouts.remove(payoutId, { source: 'local' });
     load();
   }, [load]);
 
@@ -122,7 +133,7 @@ export default function PayoutsPage() {
         </div>
       )}
 
-      <Payouts payouts={visible} accounts={accounts} firms={firms} destinations={destinations} loading={loading} onCreate={handleCreate} onDelete={handleDelete} />
+      <Payouts payouts={visible} accounts={accounts} firms={firms} destinations={destinations} loading={loading} onCreate={handleCreate} onUpdate={handleUpdate} onDelete={handleDelete} />
 
       {/* Alocação inline dos payouts ainda não alocados. */}
       {pending.length > 0 && (

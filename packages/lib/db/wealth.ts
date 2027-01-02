@@ -657,12 +657,13 @@ export function computeNetWorth(input: NetWorthInput): NetWorthResult {
   const fx = input.fxUSD != null && input.fxUSD > 0 ? input.fxUSD : null;
   const toBrl = (value: number, currency?: string) => (fx && String(currency).toUpperCase().includes('USD') ? value * fx : value);
 
-  // Caixa: saldo (Σ transactions) das contas bank/wallet/cash.
+  // Caixa: saldo (Σ transactions) das contas bank/wallet/cash. Payout PAGO só entra
+  // no patrimônio pela conta de destino escolhida no payout (o ledger credita o líquido
+  // nela). Payout sem conta de destino (gasto imediato / dinheiro já gasto) NÃO vira
+  // caixa; se o usuário gastou, registra a despesa/transferência na conta correspondente.
   let cash = 0;
-  const cashAccountIds = new Set<string>();
   for (const acc of input.accounts) {
     if (CASH_LIKE_KINDS.has(acc.kind)) {
-      cashAccountIds.add(acc.id);
       // Saldo do ledger; conta ligada à ponte sem lançamentos usa o saldo da PLATAFORMA.
       const ledger = computeAccountBalance(input.transactions, acc.id);
       // `computeAccountBalance` já devolve o saldo da plataforma quando existe; o `||`
@@ -670,25 +671,6 @@ export function computeNetWorth(input: NetWorthInput): NetWorthResult {
       cash += toBrl(ledger || Number(acc.platformBalance) || 0, acc.currency);
     }
   }
-
-  // Payouts já PAGOS que não foram creditados em nenhuma conta de caixa (o form de
-  // payout não escolhe carteira; o ledger cai na conta prop ou sem conta). Sem isso o
-  // Patrimônio Líquido fica zerado mesmo com payouts recebidos.
-  const creditedToCash = new Set<string>();
-  for (const t of input.transactions) {
-    if (t.kind !== 'payout_in') continue;
-    if (t.ref?.type === 'payoutId' && t.ref.id && cashAccountIds.has(t.accountId)) {
-      creditedToCash.add(t.ref.id);
-    }
-  }
-  let receivedPayouts = 0;
-  for (const p of input.payouts) {
-    if (p.status !== 'Paid') continue;
-    // Se já foi creditado em conta de caixa, o saldo dessa conta já inclui o líquido.
-    if (creditedToCash.has(p.id)) continue;
-    receivedPayouts += toBrl(Number(p.net) || 0, 'USD');
-  }
-  cash += receivedPayouts;
 
   // Ativos: posições mark-to-market (fresh vs stale).
   let investmentsFresh = 0;

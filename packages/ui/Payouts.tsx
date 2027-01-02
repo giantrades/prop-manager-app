@@ -8,7 +8,7 @@
 import { fmtMoney } from './currency';
 import React, { useMemo, useState } from 'react';
 import { computePayoutSplitByWeight, payoutFormDefaults, payoutNetShares } from '@apps/lib/db';
-import { Search, Plus, Trash2, X, Download, Ghost } from 'lucide-react';
+import { Search, Plus, Trash2, X, Download, Ghost, Pencil } from 'lucide-react';
 
 const METHODS = ['Pix', 'Payoneer', 'Bank', 'Crypto', 'Wise', 'Other'];
 const STATUSES = ['Pending', 'Approved', 'Paid'];
@@ -25,6 +25,7 @@ interface PayoutRow {
   splitByAccount?: Record<string, { gross: number; fee: number; net: number }>;
   status: string;
   method: string;
+  attachments?: Record<string, unknown>;
   date?: string;
   updatedAt?: string;
 }
@@ -43,6 +44,7 @@ interface PayoutsProps {
   /** Contas elegíveis como destino do líquido (wallet/banco/cash/crypto/outra conta). */
   destinations?: AccountRow[];
   onCreate?: (payout: Record<string, unknown>) => Promise<void> | void;
+  onUpdate?: (payout: Record<string, unknown>) => Promise<void> | void;
   onDelete?: (payoutId: string) => Promise<void> | void;
   loading?: boolean;
 }
@@ -92,8 +94,9 @@ function initialForm(
  * @param {(payoutId:string)=>Promise<void>|void} [props.onDelete]
  * @param {boolean} [props.loading]
  */
-export default function Payouts({ payouts = [], accounts = [], firms = [], destinations = [], onCreate, onDelete, loading = false }: PayoutsProps) {
+export default function Payouts({ payouts = [], accounts = [], firms = [], destinations = [], onCreate, onUpdate, onDelete, loading = false }: PayoutsProps) {
   const [showForm, setShowForm] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<PayoutForm>(() => initialForm([], [], []));
   const [saving, setSaving] = useState(false);
   const [query, setQuery] = useState('');
@@ -167,9 +170,47 @@ export default function Payouts({ payouts = [], accounts = [], firms = [], desti
   const selectedAccounts = selectableAccounts.filter((a) => (form.weights[a.id] ?? 0) > 0);
   const hasAttribution = selectedAccounts.length > 0 || !!form.firmId;
   const openForm = () => {
+    setEditingId(null);
     setForm(initialForm(payouts, accountList, destinationList));
     setShowForm(true);
   };
+  const openEdit = (p: PayoutRow) => {
+    const ids = Array.from(new Set([
+      ...(p.accountIds ?? []),
+      ...Object.keys(p.splitByAccount ?? {}),
+    ]));
+    const weights: Record<string, number> = {};
+    for (const id of ids) {
+      if (!selectableAccounts.some((a) => a.id === id)) continue;
+      const splitGross = Number(p.splitByAccount?.[id]?.gross) || 0;
+      weights[id] = splitGross > 0 ? splitGross : 1;
+    }
+    const grossVal = Number(p.gross) || 0;
+    const netVal = Number(p.net) || 0;
+    const keptPct = grossVal > 0 && netVal >= 0
+      ? Math.round((netVal / grossVal) * 10000) / 10000
+      : 0.8;
+    const destination = p.destinationAccountId && destinationById[p.destinationAccountId]
+      ? p.destinationAccountId
+      : '';
+    setEditingId(p.id);
+    setForm({
+      gross: grossVal > 0 ? String(grossVal) : '',
+      keptPct,
+      method: p.method || '',
+      status: p.status || 'Pending',
+      date: (p.date || p.updatedAt || todayIsoDate()).slice(0, 10),
+      firmId: p.firmId || '',
+      destinationAccountId: destination,
+      weights,
+      attachments: p.attachments ? { ...p.attachments } : {},
+    });
+    setShowForm(true);
+  };
+  const currentDest = form.destinationAccountId ? destinationById[form.destinationAccountId] : undefined;
+  const destinationOptions = currentDest && !destinationList.some((a) => a.id === currentDest.id)
+    ? [...destinationList, currentDest]
+    : destinationList;
   const preview = useMemo(() => {
     if (!form.gross || selectedAccounts.length === 0) return null;
     const weightMap = Object.fromEntries(selectedAccounts.map((a) => [a.id, form.weights[a.id]]));
@@ -183,7 +224,7 @@ export default function Payouts({ payouts = [], accounts = [], firms = [], desti
   });
   const setWeight = (id: string, v: string | number) => setForm((f) => ({ ...f, weights: { ...f.weights, [id]: Number(v) || 0 } }));
 
-  const handleCreate = async () => {
+  const handleSubmit = async () => {
     const gross = Number(form.gross);
     if (!form.gross || gross <= 0) return;
     const accountIds = selectedAccounts.map((a) => a.id);
@@ -199,11 +240,17 @@ export default function Payouts({ payouts = [], accounts = [], firms = [], desti
         ? Object.fromEntries(selectedAccounts.map((a) => [a.id, form.weights[a.id]]))
         : {};
       const splitByAccount = computePayoutSplitByWeight(gross, 1 - Number(form.keptPct), weightMap);
-      await onCreate?.({
-        id: `payout-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+      const original = editingId ? payouts.find((x) => x.id === editingId) : null;
+      const originalDate = (original?.date || original?.updatedAt || '').slice(0, 10);
+      const dateIso = original && originalDate === form.date
+        ? (original.date || new Date().toISOString())
+        : (form.date ? new Date(form.date).toISOString() : new Date().toISOString());
+      const payload = {
+        id: editingId || `payout-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
         accountIds,
-        ...(firmId ? { firmId } : {}),
-        ...(form.destinationAccountId ? { destinationAccountId: form.destinationAccountId } : {}),
+        firmId: firmId || undefined,
+        // '' = gasto imediato/sem conta (não credita nenhuma conta); ausente = legado.
+        destinationAccountId: form.destinationAccountId || '',
         gross,
         fee: gross * (1 - Number(form.keptPct)),
         net,
@@ -211,9 +258,12 @@ export default function Payouts({ payouts = [], accounts = [], firms = [], desti
         status: form.status,
         method: form.method,
         attachments: form.attachments,
-        date: form.date ? new Date(form.date).toISOString() : new Date().toISOString(),
-      });
+        date: dateIso,
+      };
+      if (editingId) await onUpdate?.(payload);
+      else await onCreate?.(payload);
       setShowForm(false);
+      setEditingId(null);
     } finally {
       setSaving(false);
     }
@@ -363,7 +413,12 @@ export default function Payouts({ payouts = [], accounts = [], firms = [], desti
                     <td className="py-num">{fmtMoney(p.gross)}</td>
                     <td className="py-num py-neg">- {fmtMoney(p.fee)}</td>
                     <td className="py-num py-pos">{fmtMoney(p.net)}</td>
-                    <td>{onDelete && <button className="py-icon-btn py-danger" onClick={() => onDelete(p.id)} aria-label="Excluir payout"><Trash2 size={14} /></button>}</td>
+                    <td>
+                      <div className="py-row-actions">
+                        {onUpdate && <button className="py-icon-btn" onClick={() => openEdit(p)} aria-label="Editar payout"><Pencil size={14} /></button>}
+                        {onDelete && <button className="py-icon-btn py-danger" onClick={() => onDelete(p.id)} aria-label="Excluir payout"><Trash2 size={14} /></button>}
+                      </div>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -379,7 +434,12 @@ export default function Payouts({ payouts = [], accounts = [], firms = [], desti
                 <div className="py-card-net py-pos">{fmtMoney(p.net)}</div>
                 <div className="py-card-meta">gross {fmtMoney(p.gross)} · fee {fmtMoney(p.fee)} · {p.method}</div>
                 <div className="py-card-accts">{renderAttribution(p)}{renderDestination(p)}</div>
-                {onDelete && <button className="py-btn py-btn-sm py-btn-danger" onClick={() => onDelete(p.id)}>Excluir</button>}
+                {(onUpdate || onDelete) && (
+                  <div className="py-row-actions">
+                    {onUpdate && <button className="py-btn py-btn-sm" onClick={() => openEdit(p)}><Pencil size={13} /> Editar</button>}
+                    {onDelete && <button className="py-btn py-btn-sm py-btn-danger" onClick={() => onDelete(p.id)}>Excluir</button>}
+                  </div>
+                )}
               </div>
             ))}
           </div>
@@ -389,9 +449,9 @@ export default function Payouts({ payouts = [], accounts = [], firms = [], desti
       {/* Form */}
       {showForm && (
         <div className="py-overlay" onClick={() => setShowForm(false)}>
-          <div className="py-sheet" role="dialog" aria-modal="true" aria-label="Novo payout" onClick={(e) => e.stopPropagation()}>
+          <div className="py-sheet" role="dialog" aria-modal="true" aria-label={editingId ? 'Editar payout' : 'Novo payout'} onClick={(e) => e.stopPropagation()}>
             <div className="py-sheet-head">
-              <span className="py-sheet-title"><Plus size={16} /> Novo payout</span>
+              <span className="py-sheet-title">{editingId ? <Pencil size={16} /> : <Plus size={16} />} {editingId ? 'Editar payout' : 'Novo payout'}</span>
               <button className="py-icon-btn" onClick={() => setShowForm(false)} aria-label="Fechar"><X size={16} /></button>
             </div>
             <div className="py-form">
@@ -423,20 +483,21 @@ export default function Payouts({ payouts = [], accounts = [], firms = [], desti
               </div>
 
               <label className="py-field">
-                <span className="py-label">Conta de destino (onde o líquido cai)</span>
+                <span className="py-label">Conta de destino (opcional)</span>
                 <select
                   className="py-input"
                   value={form.destinationAccountId}
                   onChange={(e) => setForm((f) => ({ ...f, destinationAccountId: e.target.value }))}
                   aria-label="Conta de destino do payout"
                 >
-                  <option value="">Sem conta de destino (não creditar em conta)</option>
-                  {destinationList.map((a) => (
+                  <option value="">N/A</option>
+                  {destinationOptions.map((a) => (
                     <option key={a.id} value={a.id}>
                       {a.name}{a.kind ? ` · ${ACCOUNT_KIND_LABEL[a.kind] ?? a.kind}` : ''}
                     </option>
                   ))}
                 </select>
+                <span className="py-hint">N/A = gasto imediato (não entra no patrimônio). Com conta, o líquido entra no saldo dela.</span>
               </label>
 
               <div className="py-split">
@@ -492,8 +553,8 @@ export default function Payouts({ payouts = [], accounts = [], firms = [], desti
                 <div className="py-hint py-warn" role="status">Selecione ao menos uma conta ou uma firm.</div>
               )}
               <div className="py-actions">
-                <button className="py-btn py-btn-primary" onClick={handleCreate} disabled={saving || !form.gross || Number(form.gross) <= 0 || !hasAttribution}>{saving ? 'Aplicando…' : 'Criar e aplicar'}</button>
-                <button className="py-btn" onClick={() => setShowForm(false)}>Cancelar</button>
+                <button className="py-btn py-btn-primary" onClick={handleSubmit} disabled={saving || !form.gross || Number(form.gross) <= 0 || !hasAttribution}>{saving ? 'Aplicando…' : editingId ? 'Salvar alterações' : 'Criar e aplicar'}</button>
+                <button className="py-btn" onClick={() => { setShowForm(false); setEditingId(null); }}>Cancelar</button>
               </div>
             </div>
           </div>
@@ -536,6 +597,7 @@ const PY_CSS = `
 .py-pos { color: var(--green, #2ecc71); }
 .py-neg { color: var(--red, #e74c3c); }
 .py-acct-chip { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; margin-right: 6px; white-space: nowrap; }
+.py-row-actions { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 .py-dest { display: inline-flex; align-items: center; font-size: 11px; color: var(--muted, #a1a7b3); margin-left: 6px; white-space: nowrap; }
 .py-ghost { color: #c9b8ff; flex-shrink: 0; }
 .py-status { font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.3px; padding: 3px 8px; border-radius: 999px; border: 1px solid; }
