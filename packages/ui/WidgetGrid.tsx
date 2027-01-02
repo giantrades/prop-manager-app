@@ -4,7 +4,8 @@
 // `ui:widgets:gastos`, que sincroniza entre dispositivos). Aceita `items`
 // ({id,node,defaultSpan}) OU `children` (cada filho precisa de `key`; largura via
 // prop data-span={2}). Sem lógica financeira.
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Undo2 } from 'lucide-react';
 
 export interface WidgetItem {
   id: string;
@@ -29,8 +30,37 @@ export interface WidgetGridProps {
   layout?: WidgetLayout | null;
   /** Chamado a cada mudança (reordenar/largura/ocultar/restaurar). */
   onLayoutChange?: (layout: WidgetLayout) => void;
-  /** Rótulo do botão restaurar (default: "Restaurar padrão"). */
-  restoreLabel?: string;
+}
+
+const widgetResetRegistry = new Map<string, () => void>();
+const widgetResetListeners = new Set<() => void>();
+function emitWidgetReset(): void {
+  for (const listener of widgetResetListeners) listener();
+}
+
+/** Botão pequeno de voltar ao layout padrão, fica ao lado do seletor de período. */
+export function WidgetResetButton({ storageKey }: { storageKey: string }) {
+  const [restore, setRestore] = useState<(() => void) | null>(null);
+  useEffect(() => {
+    if (!storageKey) return undefined;
+    const update = () => setRestore(() => widgetResetRegistry.get(storageKey) ?? null);
+    widgetResetListeners.add(update);
+    update();
+    return () => {
+      widgetResetListeners.delete(update);
+    };
+  }, [storageKey]);
+  return (
+    <button
+      type="button"
+      className="wg-reset-btn"
+      onClick={() => restore?.()}
+      disabled={!restore}
+      aria-label="Restaurar layout padrão"
+    >
+      <Undo2 size={13} />
+    </button>
+  );
 }
 
 function storageOf(storageKey: string): string {
@@ -80,7 +110,7 @@ function readLabel(child: React.ReactNode): string | undefined {
 
 export default function WidgetGrid({
   storageKey, items = null, children = null, columns = 2,
-  layout: layoutProp = null, onLayoutChange = null, restoreLabel = 'Restaurar padrão',
+  layout: layoutProp = null, onLayoutChange = null,
 }: WidgetGridProps) {
   const list: WidgetItem[] = useMemo(() => {
     if (items) return items;
@@ -96,7 +126,6 @@ export default function WidgetGrid({
   const idsKey: string = ids.join('|');
   const [layout, setLayout] = useState<WidgetLayout>(() => (layoutProp ? normalize(layoutProp, ids) : loadLayout(storageKey, ids)));
   const [dragId, setDragId] = useState<string | null>(null);
-  const [showHidden, setShowHidden] = useState(false);
 
   // Layout controlado (meta) tem prioridade; senão relê o localStorage quando os ids mudam.
   useEffect(() => {
@@ -132,6 +161,21 @@ export default function WidgetGrid({
     persist({ ...layout, order });
   };
   const restore = (): void => persist({ order: ids, spans: {}, hidden: {} });
+  const restoreRef = useRef(restore);
+  restoreRef.current = restore;
+
+  // Registra o reset para o botão pequeno ao lado do seletor de período.
+  useEffect(() => {
+    const fn = () => restoreRef.current();
+    widgetResetRegistry.set(storageKey, fn);
+    emitWidgetReset();
+    return () => {
+      if (widgetResetRegistry.get(storageKey) === fn) {
+        widgetResetRegistry.delete(storageKey);
+        emitWidgetReset();
+      }
+    };
+  }, [storageKey]);
 
   const onDrop = (targetId: string): void => {
     if (!dragId || dragId === targetId) return;
@@ -144,31 +188,10 @@ export default function WidgetGrid({
   const byId = new Map<string, WidgetItem>(list.map((i): [string, WidgetItem] => [i.id, i]));
   const ordered: WidgetItem[] = layout.order.map((id) => byId.get(id)).filter((it): it is WidgetItem => it !== undefined);
   const visible = ordered.filter((it) => !isHidden(it.id));
-  const hiddenItems = ordered.filter((it) => isHidden(it.id));
   const orderIndex = new Map(ordered.map((it, i) => [it.id, i]));
 
   return (
     <div className="wg-root">
-      <div className="wg-bar no-print">
-        {hiddenItems.length > 0 && (
-          <button type="button" className="wg-bar-btn" aria-expanded={showHidden} onClick={() => setShowHidden((s) => !s)}>
-            {showHidden ? 'Fechar ocultos' : `Mostrar ocultos (${hiddenItems.length})`}
-          </button>
-        )}
-        <span className="wg-bar-spacer" />
-        <button type="button" className="wg-bar-btn" onClick={restore}>{restoreLabel}</button>
-      </div>
-
-      {showHidden && hiddenItems.length > 0 && (
-        <div className="wg-hidden-list no-print" role="group" aria-label="Widgets ocultos">
-          {hiddenItems.map((it) => (
-            <button key={it.id} type="button" className="wg-hidden-chip" onClick={() => toggleHidden(it.id)}>
-              + {it.label ?? it.id}
-            </button>
-          ))}
-        </div>
-      )}
-
       <div className="wg" style={{ ['--wg-cols']: columns } as React.CSSProperties}>
         {visible.map((it) => {
           const span = spanOf(it);
@@ -197,13 +220,10 @@ export default function WidgetGrid({
 }
 
 const WG_CSS = `
-.wg-root { display: flex; flex-direction: column; gap: 8px; }
-.wg-bar { display: flex; align-items: center; gap: 8px; min-height: 28px; }
-.wg-bar-spacer { flex: 1; }
-.wg-bar-btn { background: transparent; border: 1px solid rgba(255,255,255,0.1); border-radius: 9px; color: var(--muted, #a1a7b3); font-size: 11px; font-weight: 700; padding: 5px 10px; cursor: pointer; }
-.wg-bar-btn:hover { background: rgba(255,255,255,0.05); color: var(--text, #e7eaf0); }
-.wg-hidden-list { display: flex; flex-wrap: wrap; gap: 6px; }
-.wg-hidden-chip { background: rgba(124,92,255,0.1); border: 1px solid rgba(124,92,255,0.3); color: var(--brand, #7c5cff); border-radius: 999px; padding: 5px 10px; font-size: 11px; font-weight: 700; cursor: pointer; }
+.wg-root { display: flex; flex-direction: column; }
+.wg-reset-btn { width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; border-radius: 8px; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.12); color: var(--muted, #a1a7b3); cursor: pointer; padding: 0; flex-shrink: 0; }
+.wg-reset-btn:hover:not(:disabled) { background: rgba(255,255,255,0.08); color: var(--text, #e7eaf0); }
+.wg-reset-btn:disabled { opacity: 0.35; cursor: default; }
 .wg { display: grid; grid-template-columns: repeat(var(--wg-cols, 2), minmax(0, 1fr)); gap: 14px; align-items: stretch; }
 .wg-item { position: relative; display: flex; min-width: 0; }
 .wg-body { flex: 1; min-width: 0; display: flex; }

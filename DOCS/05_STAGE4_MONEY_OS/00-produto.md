@@ -45,3 +45,29 @@ FIRM E8
 - Rebates como `kind=rebate` positivo (nunca abater direto na fee — auditoria).
 - Trade carrega `commission+swap+rebate` separados (não só `result_net`).
 - View por firm E por conta: `Accounts.jsx` mostra `recebido - gasto - fees + rebates`, não só `currentFunding`.
+
+## Payout sem conta (firm-only) + defaults do form
+
+- `Payout.firmId` (aditivo, migration `025_payouts_firm_id`): permite lançar payout sem
+  conta quando a conta foi perdida/removida. Gráficos e cards por firm resolvem a firm
+  pela conta e caem para `payout.firmId` (`payoutNetShares`/`payoutFirmIds` em
+  `payoutAttribution.ts`). Payouts antigos continuam usando a firm da conta.
+- O form de novo payout pré-preenche método, parte (`keptPct = net/gross`), status, firm
+  e contas/pesos do último payout preenchido (`payoutFormDefaults`); gross, data e
+  anexos continuam novos. Sem histórico, método fica vazio (sem `Wise` hardcoded).
+
+## Payout líquido (net) nos agregadores pessoais
+
+- O ledger mantém `payout_in` = gross e `fee` irmã = −fee (Firm P&L precisa disso).
+  Caixa pessoal/Gastos/Home/Investimentos/Relatórios/Goals usam o **NET** via
+  `personalIncomeAmount` / `payoutFeeByIncomeTxId` (gross − fee irmã; fallback
+  `payout_in` sem fee = valor já líquido).
+- `computeNetWorth`: payouts `Paid` sem crédito em conta de caixa entram no caixa
+  (senão o patrimônio ficava zerado com payouts recebidos); `Pending`/`Approved` entram
+  em recebíveis. Payout creditado em wallet/bank/cash não é contado duas vezes.
+- `WidgetGrid`: sem barra “Restaurar padrão”; o reset é um botão pequeno de seta ao lado
+  do seletor de período (`WidgetResetButton`), sem tooltip.
+- `Payout.destinationAccountId` (migration `026_payouts_destination_account_id`): conta de
+  destino do líquido (wallet/banco/cash/crypto/outra conta). `applyPayout` credita o
+  ledger nessa conta (gross + fee negativa = net); o form pré-preenche o destino do
+  último payout e o payout mostra `→ conta destino` na lista.

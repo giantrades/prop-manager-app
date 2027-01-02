@@ -274,14 +274,13 @@ export class DataChainEngine {
     if (opts?.rate != null && opts.rate <= 0) {
       throw new Error('rate=0 PROIBIDO no payout (zera cálculo silenciosamente)');
     }
-    const currency = await this.resolveCurrency(
-      opts?.destinationAccountId ?? payout.accountIds[0],
-    );
+    const primaryAccountId = opts?.destinationAccountId ?? payout.destinationAccountId ?? payout.accountIds?.[0];
+    const currency = await this.resolveCurrency(primaryAccountId);
     const records: Transaction[] = [];
     let totalNet = 0;
     let totalFee = 0;
 
-    const dest = opts?.destinationAccountId ?? payout.accountIds[0];
+    const dest = primaryAccountId;
     const mk = (id: string, accountId: string, firmId: string | undefined, kind: TransactionKind, amount: number, cur: string, note: string): Transaction => ({
       id,
       accountId,
@@ -314,8 +313,9 @@ export class DataChainEngine {
       }
     } else {
       const grossAmount = payout.gross > 0 ? payout.gross : payout.net + payout.fee;
-      records.push(mk(`${payout.id}:payout_in`, dest ?? '', undefined, 'payout_in', grossAmount, currency ?? 'USD', 'payout'));
-      records.push(mk(`${payout.id}:fee`, dest ?? '', undefined, 'fee', -payout.fee, currency ?? 'USD', 'fee payout'));
+      // Payout sem conta (firm-only): mantém a firm no ledger para não sumir dos gráficos por firm.
+      records.push(mk(`${payout.id}:payout_in`, dest ?? '', payout.firmId, 'payout_in', grossAmount, currency ?? 'USD', 'payout'));
+      records.push(mk(`${payout.id}:fee`, dest ?? '', payout.firmId, 'fee', -payout.fee, currency ?? 'USD', 'fee payout'));
       totalNet = payout.net;
       totalFee = payout.fee;
     }

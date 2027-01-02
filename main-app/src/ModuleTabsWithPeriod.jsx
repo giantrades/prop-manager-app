@@ -7,14 +7,16 @@
 import React from 'react';
 import ModuleTabs from './ModuleTabs';
 import PeriodPicker from '@apps/ui/PeriodPicker';
+import { WidgetResetButton } from '@apps/ui/WidgetGrid';
 
-export default function ModuleTabsWithPeriod({ module: moduleId, period, onChange, children, controlsFirst = false }) {
+export default function ModuleTabsWithPeriod({ module: moduleId, period, onChange, children, controlsFirst = false, resetKey = '' }) {
   return (
     <div className="mtp-row">
       <div className="mtp-tabs"><ModuleTabs module={moduleId} /></div>
       <div className="mtp-period">
         {controlsFirst && children}
         <PeriodPicker period={period} onChange={onChange} compact />
+        {resetKey && <WidgetResetButton storageKey={resetKey} />}
         {!controlsFirst && children}
       </div>
     </div>

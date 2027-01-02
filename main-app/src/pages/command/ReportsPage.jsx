@@ -7,7 +7,7 @@ import ModuleTabsWithPeriod from '../../ModuleTabsWithPeriod';
 import usePageData from '../../usePageData';
 import { fmtMoney } from '@apps/ui/currency';
 import { Activity, LineChart, CalendarDays } from 'lucide-react';
-import { monthlySeries, computeFreeCash, computeFreeCashPeriod, inPeriod, tradeNetPnl, strategyMetrics, robotPerformance } from '@apps/lib/db';
+import { monthlySeries, computeFreeCash, computeFreeCashPeriod, inPeriod, tradeNetPnl, strategyMetrics, robotPerformance, payoutFeeByIncomeTxId, personalIncomeAmount } from '@apps/lib/db';
 import { usePeriod } from '@apps/state';
 import { DashSkeleton, ActionableError } from '@apps/ui/DataState';
 import {
@@ -45,7 +45,10 @@ export default function ReportsPage() {
     const payouts = (data.payouts ?? []).filter((p) => inPeriod(p.date || p.updatedAt, period, []));
     const sumKinds = (kinds) => txs.filter((t) => kinds.includes(t.kind)).reduce((s, t) => s + Math.abs(t.amount || 0), 0);
     const freeCash = computeFreeCashPeriod(data.txs, period);
-    const entradas = sumKinds(['income', 'payout_in', 'rebate']);
+    const fees = payoutFeeByIncomeTxId(txs);
+    const entradas = txs
+      .filter((t) => ['income', 'payout_in', 'rebate'].includes(t.kind))
+      .reduce((s, t) => s + Math.abs(t.kind === 'payout_in' ? personalIncomeAmount(t, fees) : (t.amount || 0)), 0);
     const gastos = sumKinds(['expense']);
     const custos = sumKinds(['challenge_cost', 'reset_fee', 'monthly_fee']);
     const tradingPnl = trades.reduce((s, t) => s + tradeNetPnl(t), 0);

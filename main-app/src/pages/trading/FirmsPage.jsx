@@ -5,7 +5,7 @@ import { useFinance, usePlatform } from '@apps/state';
 import { useToast } from '@apps/ui/Toast';
 import ModuleTabs from '../../ModuleTabs';
 import usePageData from '../../usePageData';
-import { listFirms, saveFirm, deleteFirm, listConnectionFirms, FIRM_TYPES, DEFAULT_FIRM_COLOR, accountBalance } from '@apps/lib/db';
+import { listFirms, saveFirm, deleteFirm, listConnectionFirms, FIRM_TYPES, DEFAULT_FIRM_COLOR, accountBalance, payoutFirmIds } from '@apps/lib/db';
 import { fmtMoney } from '@apps/ui/currency';
 import { Building2, Pencil, Trash2, Plus, X, ChevronDown, Unlink } from 'lucide-react';
 
@@ -33,6 +33,7 @@ export default function FirmsPage() {
     return m;
   }, [statuses]);
   const propByAcct = useMemo(() => new Map((data?.propExts ?? []).map((p) => [p.accountId, p])), [data]);
+  const accountsById = useMemo(() => Object.fromEntries(accounts.map((a) => [a.id, a])), [accounts]);
 
   const financeRef = useRef(finance);
   financeRef.current = finance;
@@ -106,8 +107,7 @@ export default function FirmsPage() {
                 const capital = firmAccounts.reduce(
                   (s, a) => s + accountBalance(a, propByAcct.get(a.id)?.nominalSize || 0), 0,
                 );
-                const firmAcctIds = new Set(firmAccounts.map((a) => a.id));
-                const firmPayouts = (data?.payouts ?? []).filter((p) => (p.accountIds ?? []).some((id) => firmAcctIds.has(id)));
+                const firmPayouts = (data?.payouts ?? []).filter((p) => payoutFirmIds(p, accountsById).includes(firm.id));
                 const payGross = firmPayouts.reduce((s, p) => s + (Number(p.gross) || 0), 0);
                 const payFee = firmPayouts.reduce((s, p) => s + (Number(p.fee) || 0), 0);
                 const payNet = firmPayouts.reduce((s, p) => s + (Number(p.net) || 0), 0);

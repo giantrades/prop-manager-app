@@ -9,6 +9,7 @@ import HomeCommandCenter from '@apps/ui/HomeCommandCenter';
 import { useCommandSnapshot, useFinance, usePeriod } from '@apps/state';
 import { fetchEconomicEvents, usMarketHolidays, nowIso } from '@apps/lib/db';
 import PeriodPicker from '@apps/ui/PeriodPicker';
+import { WidgetResetButton } from '@apps/ui/WidgetGrid';
 import DataFreshness from '../../DataFreshness';
 import StrategyRobotSummary from '../../StrategyRobotSummary';
 
@@ -100,6 +101,7 @@ export default function HomePage() {
       </div>
       <div className="hm-topbar">
         <PeriodPicker period={period} onChange={setPeriod} />
+        <WidgetResetButton storageKey="home" />
         {!hidden.includes('freshness') && <DataFreshness />}
       </div>
       {customizing && (
@@ -116,6 +118,7 @@ export default function HomePage() {
       )}
       <HomeCommandCenter
         snapshot={snapshot}
+        period={period}
         actions={actions}
         insights={insights}
         calendar={calendar}

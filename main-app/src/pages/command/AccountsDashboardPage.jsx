@@ -130,7 +130,7 @@ export default function AccountsDashboardPage() {
   return (
     <div className="cmd-page">
       <div className="cmd-page-head"><h1 className="cmd-page-title">Contas</h1></div>
-      <ModuleTabsWithPeriod module="contas" period={period} onChange={setPeriod} />
+      <ModuleTabsWithPeriod module="contas" period={period} onChange={setPeriod} resetKey="contas" />
 
       {error && data && <ActionableError stale error={error} onRetry={reload} label="as Contas" />}
       {error && !data ? (

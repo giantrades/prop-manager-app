@@ -23,7 +23,7 @@ import type {
   Transaction,
 } from './types';
 import { nowIso, parseDate, compareIso, daysBetween } from './dateUtils';
-import { computeAccountBalance } from './money';
+import { computeAccountBalance, payoutFeeByIncomeTxId, personalIncomeAmount } from './money';
 
 // ---------------------------------------------------------------------------
 // Constantes
@@ -659,8 +659,10 @@ export function computeNetWorth(input: NetWorthInput): NetWorthResult {
 
   // Caixa: saldo (Σ transactions) das contas bank/wallet/cash.
   let cash = 0;
+  const cashAccountIds = new Set<string>();
   for (const acc of input.accounts) {
     if (CASH_LIKE_KINDS.has(acc.kind)) {
+      cashAccountIds.add(acc.id);
       // Saldo do ledger; conta ligada à ponte sem lançamentos usa o saldo da PLATAFORMA.
       const ledger = computeAccountBalance(input.transactions, acc.id);
       // `computeAccountBalance` já devolve o saldo da plataforma quando existe; o `||`
@@ -668,6 +670,25 @@ export function computeNetWorth(input: NetWorthInput): NetWorthResult {
       cash += toBrl(ledger || Number(acc.platformBalance) || 0, acc.currency);
     }
   }
+
+  // Payouts já PAGOS que não foram creditados em nenhuma conta de caixa (o form de
+  // payout não escolhe carteira; o ledger cai na conta prop ou sem conta). Sem isso o
+  // Patrimônio Líquido fica zerado mesmo com payouts recebidos.
+  const creditedToCash = new Set<string>();
+  for (const t of input.transactions) {
+    if (t.kind !== 'payout_in') continue;
+    if (t.ref?.type === 'payoutId' && t.ref.id && cashAccountIds.has(t.accountId)) {
+      creditedToCash.add(t.ref.id);
+    }
+  }
+  let receivedPayouts = 0;
+  for (const p of input.payouts) {
+    if (p.status !== 'Paid') continue;
+    // Se já foi creditado em conta de caixa, o saldo dessa conta já inclui o líquido.
+    if (creditedToCash.has(p.id)) continue;
+    receivedPayouts += toBrl(Number(p.net) || 0, 'USD');
+  }
+  cash += receivedPayouts;
 
   // Ativos: posições mark-to-market (fresh vs stale).
   let investmentsFresh = 0;
@@ -691,9 +712,9 @@ export function computeNetWorth(input: NetWorthInput): NetWorthResult {
     }
   }
 
-  // Recebíveis: payouts pendentes (net, em USD) -> BRL quando há taxa.
+  // Recebíveis: payouts ainda não pagos (Pending/Approved, net em USD) -> BRL quando há taxa.
   const receivables = input.payouts
-    .filter((p) => p.status === 'Pending')
+    .filter((p) => p.status === 'Pending' || p.status === 'Approved')
     .reduce((s, p) => s + toBrl(p.net ?? 0, 'USD'), 0);
 
   const investments = r2(investmentsFresh + investmentsStale);
@@ -861,6 +882,7 @@ export function sumPayoutsInWindow(
   now = nowIso(),
 ): number {
   const nowDate = parseDate(now);
+  const fees = payoutFeeByIncomeTxId(transactions);
   let total = 0;
   for (const t of transactions) {
     if (t.kind !== 'payout_in') continue;
@@ -872,7 +894,7 @@ export function sumPayoutsInWindow(
       cutoff.setUTCMonth(cutoff.getUTCMonth() - 12);
       if (d.getTime() < cutoff.getTime()) continue;
     }
-    total += t.amount;
+    total += personalIncomeAmount(t, fees);
   }
   return r2(total);
 }
@@ -917,9 +939,11 @@ const NETWORTH_MILESTONES = [100_000, 250_000, 500_000, 1_000_000, 5_000_000];
 export function deriveJournalEvents(input: JournalDeriveInput): JournalEvent[] {
   const events: JournalEvent[] = [];
 
+  const fees = payoutFeeByIncomeTxId(input.transactions);
   const payouts = input.transactions
     .filter((t) => t.kind === 'payout_in')
-    .sort((a, b) => compareIso(a.date, b.date));
+    .sort((a, b) => compareIso(a.date, b.date))
+    .map((t) => ({ ...t, netAmount: personalIncomeAmount(t, fees) }));
 
   // Primeiro payout.
   const first = payouts[0];
@@ -929,24 +953,24 @@ export function deriveJournalEvents(input: JournalDeriveInput): JournalEvent[] {
       date: first.date,
       type: 'first_payout',
       title: 'Primeiro payout recebido',
-      amount: r2(first.amount),
+      amount: r2(first.netAmount),
       note: 'Marco de vida: o primeiro dinheiro que saiu da conta prop.',
       confirmed: false,
     });
   }
 
-  // Marcos de payout acumulado.
+  // Marcos de payout acumulado (sempre pelo líquido recebido).
   let cumulative = 0;
   for (const p of payouts) {
-    cumulative += p.amount;
+    cumulative += p.netAmount;
     for (const m of PAYOUT_MILESTONES) {
-      if (cumulative >= m && cumulative - p.amount < m) {
+      if (cumulative >= m && cumulative - p.netAmount < m) {
         events.push({
           id: `journal:payout_milestone:${m}:${p.id}`,
           date: p.date,
           type: 'payout_milestone',
           title: `Payout acumulado de ${m.toLocaleString('pt-BR')}`,
-          amount: r2(p.amount),
+          amount: r2(p.netAmount),
           note: `Você ultrapassou ${m.toLocaleString('pt-BR')} em payouts.`,
           confirmed: false,
         });

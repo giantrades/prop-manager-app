@@ -23,6 +23,7 @@ export default function PayoutsPage() {
       payouts: p.sort((x, y) => (y.date || y.updatedAt || '').localeCompare(x.date || x.updatedAt || '')),
       accounts: a.filter((x) => x.kind === 'prop'),
       wallets: a.filter((x) => ['wallet', 'bank', 'cash', 'crypto'].includes(x.kind)),
+      destinations: a,
       allocIds: txs.filter((t) => t.ref?.type === 'payoutId' && t.ref?.id).map((t) => t.ref.id),
       firms,
     };
@@ -30,6 +31,7 @@ export default function PayoutsPage() {
   const payouts = data?.payouts ?? [];
   const accounts = data?.accounts ?? [];
   const wallets = data?.wallets ?? [];
+  const destinations = data?.destinations ?? [];
   const allocIds = data?.allocIds ?? [];
   const firms = data?.firms ?? [];
   const [accountFilter, setAccountFilter] = useState('');
@@ -120,7 +122,7 @@ export default function PayoutsPage() {
         </div>
       )}
 
-      <Payouts payouts={visible} accounts={accounts} firms={firms} loading={loading} onCreate={handleCreate} onDelete={handleDelete} />
+      <Payouts payouts={visible} accounts={accounts} firms={firms} destinations={destinations} loading={loading} onCreate={handleCreate} onDelete={handleDelete} />
 
       {/* Alocação inline dos payouts ainda não alocados. */}
       {pending.length > 0 && (
@@ -145,7 +147,7 @@ export default function PayoutsPage() {
             </div>
             <div style={{ padding: '14px 18px 20px' }}>
               <PayoutCenter
-                payout={allocating}
+                payout={{ ...allocating, firmName: firms.find((f) => f.id === allocating.firmId)?.name }}
                 wallets={wallets}
                 onAllocate={handleAllocate}
               />

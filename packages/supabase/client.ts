@@ -63,6 +63,8 @@ export type Payout = {
   user_id: string;
   account_id: string | null;
   account_ids: string[];
+  firm_id: string | null;
+  destination_account_id: string | null;
   accounts: any[];
   amount_solicited: number;
   amount_received: number;

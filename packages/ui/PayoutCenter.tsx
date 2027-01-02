@@ -104,7 +104,7 @@ export default function PayoutCenter({ payout, wallets = [], onAllocate, onApply
         <div className="pc-head">
           <div>
             <div className="pc-title">
-              Payout #{payout.id?.replace(/\D/g, '') || '—'} · {payout.firmName || payout.accountIds?.[0] || 'Firm'}
+              Payout #{payout.id?.replace(/\D/g, '') || '—'} · {payout.firmName || payout.firmId || payout.accountIds?.[0] || 'Firm'}
             </div>
             <div className="pc-sub">{payout.method || 'método'} · {payout.status || 'Pending'}</div>
           </div>

@@ -286,6 +286,11 @@ export default function GastosDashboardPage() {
     };
   }, [data, period]);
 
+  const periodLabels = period.mode === 'month'
+    ? { in: 'no mês', out: 'no mês', balance: 'do mês', empty: 'Nada lançado neste mês.' }
+    : period.mode === 'range'
+      ? { in: 'no período', out: 'no período', balance: 'do período', empty: 'Nada lançado no período.' }
+      : { in: 'no total', out: 'no total', balance: 'total', empty: 'Nada lançado no período.' };
   const catName = (id) => view?.catById.get(id)?.name ?? id;
   const catMeta = (id) => view?.catById.get(id) ?? { name: id, icon: 'Tag', color: 'gray' };
   // H6 — subcategorias diretas de um pai (para drill-down do donut).
@@ -319,7 +324,7 @@ export default function GastosDashboardPage() {
         <NavLink className="cmd-refresh" to="/expenses" style={{ textDecoration: 'none' }}>Lançamentos →</NavLink>
       </div>
       {/* Abas + período na mesma linha (ganha espaço vertical). */}
-      <ModuleTabsWithPeriod module="gastos" period={period} onChange={setPeriod} />
+      <ModuleTabsWithPeriod module="gastos" period={period} onChange={setPeriod} resetKey="gastos" />
 
       {error && view && <ActionableError stale error={error} onRetry={reload} label="os Gastos" />}
       {error && !view ? (
@@ -330,9 +335,9 @@ export default function GastosDashboardPage() {
         <>
           {/* KPIs */}
           <div className="gd-cards">
-            <div className="gd-card gd-in"><span className="gd-ico-badge gd-pos"><TrendingUp size={15} /></span><span className="gd-label">Entrou no mês</span><span className="gd-value gd-pos">{fmtMoney(view.fc.income, 'USD')}</span><span className="gd-sub"><TrendBadge delta={view.delta.income} /> {view.gains.reduce((s, g) => s + g.count, 0)} lançamento(s)</span><Sparkline values={view.spark.income} color="var(--green, #2ecc71)" /></div>
-            <div className="gd-card gd-out"><span className="gd-ico-badge gd-neg"><TrendingDown size={15} /></span><span className="gd-label">Gastou no mês</span><span className="gd-value gd-neg">{fmtMoney(view.fc.expenses, 'USD')}</span><span className="gd-sub"><TrendBadge delta={view.delta.expenses} invert /> {view.groups.reduce((s, g) => s + g.count, 0)} despesa(s)</span><Sparkline values={view.spark.expenses} color="var(--red, #e74c3c)" /></div>
-            <div className={`gd-card ${view.fc.freeCash >= 0 ? 'gd-net' : 'gd-out'}`}><span className="gd-ico-badge"><Wallet size={15} /></span><span className="gd-label">Saldo do mês</span><span className="gd-value">{fmtMoney(view.fc.freeCash, 'USD')}</span><span className="gd-sub"><TrendBadge delta={view.delta.freeCash} /> entrou − gastou</span><Sparkline values={view.spark.balance} color="var(--brand, #7c5cff)" /></div>
+            <div className="gd-card gd-in"><span className="gd-ico-badge gd-pos"><TrendingUp size={15} /></span><span className="gd-label">Entrou {periodLabels.in}</span><span className="gd-value gd-pos">{fmtMoney(view.fc.income, 'USD')}</span><span className="gd-sub"><TrendBadge delta={view.delta.income} /> {view.gains.reduce((s, g) => s + g.count, 0)} lançamento(s)</span><Sparkline values={view.spark.income} color="var(--green, #2ecc71)" /></div>
+            <div className="gd-card gd-out"><span className="gd-ico-badge gd-neg"><TrendingDown size={15} /></span><span className="gd-label">Gastou {periodLabels.out}</span><span className="gd-value gd-neg">{fmtMoney(view.fc.expenses, 'USD')}</span><span className="gd-sub"><TrendBadge delta={view.delta.expenses} invert /> {view.groups.reduce((s, g) => s + g.count, 0)} despesa(s)</span><Sparkline values={view.spark.expenses} color="var(--red, #e74c3c)" /></div>
+            <div className={`gd-card ${view.fc.freeCash >= 0 ? 'gd-net' : 'gd-out'}`}><span className="gd-ico-badge"><Wallet size={15} /></span><span className="gd-label">Saldo {periodLabels.balance}</span><span className="gd-value">{fmtMoney(view.fc.freeCash, 'USD')}</span><span className="gd-sub"><TrendBadge delta={view.delta.freeCash} /> entrou − gastou</span><Sparkline values={view.spark.balance} color="var(--brand, #7c5cff)" /></div>
             <div className="gd-card gd-warn"><span className="gd-ico-badge gd-warn-t"><Landmark size={15} /></span><span className="gd-label">A pagar</span><span className="gd-value">{fmtMoney(view.pending.payable, 'USD')}</span><span className="gd-sub">{view.pending.count} título(s){view.pending.overdue ? ` · ${view.pending.overdue} atrasado(s)` : ''}</span></div>
             <div className={`gd-card ${view.budget > 0 && view.spentBudget > view.budget ? 'gd-out' : 'gd-budget'}`}>
               <span className="gd-ico-badge"><PiggyBank size={15} /></span>
@@ -709,7 +714,7 @@ export default function GastosDashboardPage() {
             <div className="dash-section" key="recent" data-label="Últimos lançamentos">
               <div className="dash-title"><span><List size={14} /> Últimos lançamentos</span><NavLink className="dash-link" to="/expenses">ver todos →</NavLink></div>
               {view.recent.length === 0 ? (
-                <div className="gd-empty">Nada lançado neste mês.</div>
+                <div className="gd-empty">{periodLabels.empty}</div>
               ) : view.recent.map((t) => {
                 const meta = catMeta(categoryOf(t, data.categories) ?? 'outros');
                 return (

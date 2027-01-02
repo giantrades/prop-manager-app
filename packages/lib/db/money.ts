@@ -100,6 +100,32 @@ function r2(v: number): number {
 }
 
 /**
+ * Mapa `payout_in tx id -> fee (magnitude)` a partir das tx `fee` irmãs geradas por
+ * `DataChainEngine.applyPayout` (`...:fee` ↔ `...:payout_in`). Sem fee irmã, o
+ * `payout_in` já é tratado como líquido (legado/importado/manual).
+ */
+export function payoutFeeByIncomeTxId(transactions: Transaction[]): Map<string, number> {
+  const fees = new Map<string, number>();
+  for (const t of transactions) {
+    if (t.kind !== 'fee' || t.ref?.type !== 'payoutId') continue;
+    if (!t.id.endsWith(':fee')) continue;
+    const incomeId = `${t.id.slice(0, -':fee'.length)}:payout_in`;
+    fees.set(incomeId, (fees.get(incomeId) ?? 0) + Math.abs(Number(t.amount) || 0));
+  }
+  return fees;
+}
+
+/**
+ * Valor de caixa pessoal de uma transação: para `payout_in` desconta a fee irmã
+ * (net = gross − fee); para os demais kinds mantém o amount assinado.
+ */
+export function personalIncomeAmount(t: Transaction, fees?: Map<string, number>): number {
+  if (t.kind !== 'payout_in') return t.amount;
+  const fee = fees?.get(t.id) ?? 0;
+  return fee > 0 ? r2(t.amount - fee) : t.amount;
+}
+
+/**
  * Divide um total por PESO (nunca `amount/n`). Normaliza os pesos; corrige o drift
  * de arredondamento jogando o residual no bucket de maior peso.
  */
@@ -773,6 +799,7 @@ export function computeWalletSummary(
   opts?: { walletKinds?: Account['kind'][] },
 ): WalletSummaryRow[] {
   const kinds = opts?.walletKinds ?? ['wallet', 'bank', 'cash', 'crypto'];
+  const fees = payoutFeeByIncomeTxId(transactions);
   const rows: WalletSummaryRow[] = [];
   for (const account of accounts) {
     if (!kinds.includes(account.kind)) continue;
@@ -782,7 +809,7 @@ export function computeWalletSummary(
     for (const t of transactions) {
       if (t.accountId !== account.id) continue;
       balance += t.amount;
-      if (INCOME_KINDS.has(t.kind)) inflows += t.amount;
+      if (INCOME_KINDS.has(t.kind)) inflows += personalIncomeAmount(t, fees);
       else if (COST_KINDS.has(t.kind)) outflows += Math.abs(t.amount);
     }
     // BALANCE da conta: o saldo da PLATAFORMA (bridge) manda quando existe — é o que a
@@ -816,13 +843,14 @@ export interface FreeCashResult {
  * entram quando quitados. Legado sem o campo continua contando (pago).
  */
 export function computeFreeCash(transactions: Transaction[], yearMonth: string): FreeCashResult {
+  const fees = payoutFeeByIncomeTxId(transactions);
   let income = 0;
   let expenses = 0;
   for (const t of transactions) {
     const ym = t.date.slice(0, 7);
     if (ym !== yearMonth) continue;
     if (t.paid === false) continue;
-    if (PERSONAL_INCOME_KINDS.has(t.kind)) income += t.amount;
+    if (PERSONAL_INCOME_KINDS.has(t.kind)) income += personalIncomeAmount(t, fees);
     else if (PERSONAL_EXPENSE_KINDS.has(t.kind)) expenses += Math.abs(t.amount);
   }
   return { income: r2(income), expenses: r2(expenses), freeCash: r2(income - expenses) };
@@ -845,12 +873,13 @@ export interface DailyBalanceRow {
 
 /** H8 — saldo pessoal acumulado ANTES de `beforeYm` (meses anteriores). */
 export function openingBalance(transactions: Transaction[], beforeYm: string): number {
+  const fees = payoutFeeByIncomeTxId(transactions);
   let bal = 0;
   for (const t of transactions) {
     if (t.paid === false) continue;
     const ym = (t.date || '').slice(0, 7);
     if (!ym || ym >= beforeYm) continue;
-    if (PERSONAL_INCOME_KINDS.has(t.kind)) bal += t.amount;
+    if (PERSONAL_INCOME_KINDS.has(t.kind)) bal += personalIncomeAmount(t, fees);
     else if (PERSONAL_EXPENSE_KINDS.has(t.kind)) bal -= Math.abs(t.amount);
   }
   return r2(bal);
@@ -867,6 +896,7 @@ export function dailyBalance(
   opening = 0,
 ): DailyBalanceRow[] {
   const set = new Set(months);
+  const fees = payoutFeeByIncomeTxId(transactions);
   const map = new Map<string, { income: number; expenses: number }>();
   for (const t of transactions) {
     if (t.paid === false) continue;
@@ -874,7 +904,7 @@ export function dailyBalance(
     if (!day) continue;
     if (!set.has(day.slice(0, 7))) continue;
     const e = map.get(day) ?? { income: 0, expenses: 0 };
-    if (PERSONAL_INCOME_KINDS.has(t.kind)) e.income = r2(e.income + t.amount);
+    if (PERSONAL_INCOME_KINDS.has(t.kind)) e.income = r2(e.income + personalIncomeAmount(t, fees));
     else if (PERSONAL_EXPENSE_KINDS.has(t.kind)) e.expenses = r2(e.expenses + Math.abs(t.amount));
     map.set(day, e);
   }
@@ -1281,11 +1311,12 @@ export interface IncomeGroup {
 
 /** G3 — ganhos do mês agrupados por kind (payout_in, rebate, income). */
 export function incomeByKind(transactions: Transaction[], yearMonth: string): IncomeGroup[] {
+  const fees = payoutFeeByIncomeTxId(transactions);
   const map = new Map<string, { total: number; count: number }>();
   for (const t of transactions) {
     if (!PERSONAL_INCOME_KINDS.has(t.kind) || t.date.slice(0, 7) !== yearMonth) continue;
     const e = map.get(t.kind) ?? { total: 0, count: 0 };
-    e.total = r2(e.total + t.amount);
+    e.total = r2(e.total + personalIncomeAmount(t, fees));
     e.count += 1;
     map.set(t.kind, e);
   }
@@ -1631,6 +1662,7 @@ export function monthProjection(transactions: Transaction[], yearMonth: string, 
   const ref = (refIso ?? nowIso()).slice(0, 10);
   const isCurrent = ref.slice(0, 7) === yearMonth;
   const elapsed = isCurrent ? Math.max(1, Number(ref.slice(8, 10)) || 1) : daysInMonth;
+  const fees = payoutFeeByIncomeTxId(transactions);
   let spent = 0;
   let income = 0;
   for (const t of transactions) {
@@ -1638,7 +1670,7 @@ export function monthProjection(transactions: Transaction[], yearMonth: string, 
     if ((t.date || '').slice(0, 7) !== yearMonth) continue;
     if (isCurrent && Number((t.date || '').slice(8, 10)) > elapsed) continue;
     if (PERSONAL_EXPENSE_KINDS.has(t.kind)) spent += Math.abs(t.amount);
-    else if (PERSONAL_INCOME_KINDS.has(t.kind)) income += t.amount;
+    else if (PERSONAL_INCOME_KINDS.has(t.kind)) income += personalIncomeAmount(t, fees);
   }
   const factor = isCurrent ? daysInMonth / elapsed : 1;
   const projectedSpend = r2(spent * factor);
@@ -1678,13 +1710,14 @@ export interface LifestyleCoverage {
  * de `Transaction`; sem fórmula nova.
  */
 export function lifestyleCoverage(transactions: Transaction[], yearMonth: string): LifestyleCoverage {
+  const fees = payoutFeeByIncomeTxId(transactions);
   let expenses = 0;
   let payouts = 0;
   let otherIncome = 0;
   for (const t of transactions) {
     if ((t.date || '').slice(0, 7) !== yearMonth) continue;
     if (t.paid === false) continue;
-    if (t.kind === 'payout_in') payouts += t.amount;
+    if (t.kind === 'payout_in') payouts += personalIncomeAmount(t, fees);
     else if (t.kind === 'income' || t.kind === 'dividend') otherIncome += t.amount;
     else if (t.kind === 'expense') expenses += Math.abs(t.amount);
   }
@@ -1767,6 +1800,7 @@ export interface CalendarDay {  day: string; // 'YYYY-MM-DD'
 export function expensesCalendar(transactions: Transaction[], yearMonth: string): CalendarDay[] {
   const [y, m] = yearMonth.split('-').map(Number);
   const last = new Date(y, m, 0).getDate();
+  const fees = payoutFeeByIncomeTxId(transactions);
   const map = new Map<number, { total: number; count: number; income: number }>();
   for (const t of transactions) {
     if ((t.date || '').slice(0, 7) !== yearMonth) continue;
@@ -1775,7 +1809,7 @@ export function expensesCalendar(transactions: Transaction[], yearMonth: string)
     if (!(d >= 1 && d <= 31)) continue;
     const e = map.get(d) ?? { total: 0, count: 0, income: 0 };
     if (PERSONAL_EXPENSE_KINDS.has(t.kind)) { e.total = r2(e.total + Math.abs(t.amount)); e.count += 1; }
-    else if (PERSONAL_INCOME_KINDS.has(t.kind)) e.income = r2(e.income + t.amount);
+    else if (PERSONAL_INCOME_KINDS.has(t.kind)) e.income = r2(e.income + personalIncomeAmount(t, fees));
     map.set(d, e);
   }
   return Array.from({ length: last }, (_, i) => {
@@ -2506,7 +2540,7 @@ export class MoneyService {
     const mk = (kind: 'tax_reserve' | 'expense' | 'transfer', accountId: string, amount: number, note?: string): Transaction => ({
       id: `${payout.id}:alloc:${kind}:${accountId}:${Math.abs(amount)}`,
       accountId,
-      firmId: payout.accountIds[0],
+      firmId: payout.accountIds?.[0] ?? payout.firmId,
       kind: allocationKindToTransactionKind(kind),
       amount: r2(amount),
       currency: plan.currency,

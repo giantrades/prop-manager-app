@@ -13,7 +13,7 @@ import WidgetGrid from './WidgetGrid';
 import StatRow from './StatRow';
 import OptionIncome from './options/OptionIncome';
 import { useEntityDrawer } from './EntityDrawer';
-import type { ActionItem, CommandSnapshot, Insight } from '@apps/lib/db';
+import type { ActionItem, CommandSnapshot, Insight, Period } from '@apps/lib/db';
 import type { EconomicEvent, UsHoliday } from '@apps/lib/db';
 
 type WidgetIcon = React.ComponentType<{ size?: number | string; strokeWidth?: number | string }>;
@@ -25,6 +25,7 @@ interface HomeCalendar {
 
 interface HomeCommandCenterProps {
   snapshot?: CommandSnapshot | null;
+  period?: Period;
   actions?: ActionItem[];
   insights?: Insight[];
   calendar?: HomeCalendar;
@@ -82,9 +83,10 @@ function Widget({ id, title, to = null, hide, children }: WidgetProps) {  if (hi
   );
 }
 
-export default function HomeCommandCenter({ snapshot = null, actions = [], insights = [], calendar = { events: [], holidays: [] }, hidden = [], strategyWidget = null }: HomeCommandCenterProps) {
+export default function HomeCommandCenter({ snapshot = null, period, actions = [], insights = [], calendar = { events: [], holidays: [] }, hidden = [], strategyWidget = null }: HomeCommandCenterProps) {
   const hide = (id: string): boolean => (hidden || []).includes(id);
   const drawer = useEntityDrawer();
+  const periodWord = period?.mode === 'all' ? 'total' : period?.mode === 'range' ? 'período' : 'mês';
   if (!snapshot) {
     return (
       <div className="hc-root hc-loading" role="status" aria-live="polite">
@@ -172,9 +174,9 @@ export default function HomeCommandCenter({ snapshot = null, actions = [], insig
 
         {!hide('money') && (<Widget key="money" id="money" title="Gastos" to="/gastos" hide={hide}>
           <div className="hc-stats">
-            <div className="hc-stat"><span className="hc-stat-label">Entrou (mês)</span><span className="hc-stat-value" style={{ color: 'var(--green)' }}>{fmtMoney(snapshot.freeCash?.income, 'USD')}</span></div>
-            <div className="hc-stat"><span className="hc-stat-label">Gastou (mês)</span><span className="hc-stat-value" style={{ color: 'var(--red)' }}>{fmtMoney(snapshot.freeCash?.expenses, 'USD')}</span></div>
-            <div className="hc-stat"><span className="hc-stat-label">Saldo</span><span className="hc-stat-value">{fmtMoney(snapshot.freeCash?.freeCash, 'USD')} <Delta current={snapshot.freeCash?.freeCash ?? 0} previous={snapshot.previous?.freeCash ?? null} /></span></div>
+            <div className="hc-stat"><span className="hc-stat-label">Entrou ({periodWord})</span><span className="hc-stat-value" style={{ color: 'var(--green)' }}>{fmtMoney(snapshot.freeCash?.income, 'USD')}</span></div>
+            <div className="hc-stat"><span className="hc-stat-label">Gastou ({periodWord})</span><span className="hc-stat-value" style={{ color: 'var(--red)' }}>{fmtMoney(snapshot.freeCash?.expenses, 'USD')}</span></div>
+            <div className="hc-stat"><span className="hc-stat-label">Saldo ({periodWord})</span><span className="hc-stat-value">{fmtMoney(snapshot.freeCash?.freeCash, 'USD')} <Delta current={snapshot.freeCash?.freeCash ?? 0} previous={snapshot.previous?.freeCash ?? null} /></span></div>
           </div>
           {expensePie.length > 0 ? (
             <div className="hc-pie">

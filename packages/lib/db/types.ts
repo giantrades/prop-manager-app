@@ -563,6 +563,10 @@ export interface PayoutSplit {
 
 export interface Payout extends SyncedRecord {
   accountIds: string[];
+  /** Firm do payout. Fallback quando não há conta (conta perdida/removida) — gráficos por firm. */
+  firmId?: string;
+  /** Conta onde o líquido cai (wallet/banco/cash/crypto/outra conta). Credita o ledger dela. */
+  destinationAccountId?: string;
   gross: number;
   fee: number;
   net: number;

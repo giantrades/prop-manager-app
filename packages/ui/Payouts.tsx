@@ -7,16 +7,18 @@
 
 import { fmtMoney } from './currency';
 import React, { useMemo, useState } from 'react';
-import { computePayoutSplitByWeight } from '@apps/lib/db';
+import { computePayoutSplitByWeight, payoutFormDefaults, payoutNetShares } from '@apps/lib/db';
 import { Search, Plus, Trash2, X, Download, Ghost } from 'lucide-react';
 
-const METHODS = ['Wise', 'Payoneer', 'Bank', 'Crypto', 'Other'];
+const METHODS = ['Pix', 'Payoneer', 'Bank', 'Crypto', 'Wise', 'Other'];
 const STATUSES = ['Pending', 'Approved', 'Paid'];
 const DEFAULT_FIRM_COLOR = '#7c5cff';
 
 interface PayoutRow {
   id: string;
   accountIds?: string[];
+  firmId?: string;
+  destinationAccountId?: string;
   gross: number;
   fee: number;
   net: number;
@@ -29,10 +31,17 @@ interface PayoutRow {
 interface AccountRow { id: string; name: string; firmId?: string; kind?: string; currency?: string; disabled?: boolean }
 interface FirmRow { id: string; name: string; color: string; icon?: string; logo?: string }
 
+const ACCOUNT_KIND_LABEL: Record<string, string> = {
+  bank: 'Banco', wallet: 'Carteira', cash: 'Dinheiro', crypto: 'Cripto',
+  investment: 'Investimento', prop: 'Prop',
+};
+
 interface PayoutsProps {
   payouts?: PayoutRow[];
   accounts?: AccountRow[];
   firms?: FirmRow[];
+  /** Contas elegíveis como destino do líquido (wallet/banco/cash/crypto/outra conta). */
+  destinations?: AccountRow[];
   onCreate?: (payout: Record<string, unknown>) => Promise<void> | void;
   onDelete?: (payoutId: string) => Promise<void> | void;
   loading?: boolean;
@@ -46,13 +55,31 @@ interface PayoutForm {
   method: string;
   status: string;
   date: string;
+  firmId: string;
+  destinationAccountId: string;
   weights: Record<string, number>;
   attachments: Record<string, unknown>;
 }
 
-function emptyForm(): PayoutForm {
-  // Default de fee: 0.8 (80%) — conforme pedido; ajuste no form se o seu for outro.
-  return { gross: '', keptPct: 0.8, method: 'Wise', status: 'Pending', date: new Date().toISOString().slice(0, 10), weights: {}, attachments: {} };
+function todayIsoDate(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+/** Form novo: repete método/parte/status/firm/destino/contas do último payout preenchido. */
+function initialForm(
+  payouts: PayoutRow[],
+  accounts: AccountRow[],
+  destinations: AccountRow[],
+): PayoutForm {
+  const defaults = payoutFormDefaults(payouts, accounts);
+  const validDestination = destinations.some((d) => d.id === defaults.destinationAccountId);
+  return {
+    gross: '',
+    ...defaults,
+    destinationAccountId: validDestination ? defaults.destinationAccountId : '',
+    date: todayIsoDate(),
+    attachments: {},
+  };
 }
 
 /**
@@ -60,13 +87,14 @@ function emptyForm(): PayoutForm {
  * @param {Array<object>} [props.payouts]
  * @param {Array<{id:string;name:string;firmId?:string}>} [props.accounts]
  * @param {Array<{id:string;name:string;color:string}>} [props.firms]
+ * @param {Array<{id:string;name:string;kind?:string}>} [props.destinations]
  * @param {(payout:object)=>Promise<void>|void} props.onCreate
  * @param {(payoutId:string)=>Promise<void>|void} [props.onDelete]
  * @param {boolean} [props.loading]
  */
-export default function Payouts({ payouts = [], accounts = [], firms = [], onCreate, onDelete, loading = false }: PayoutsProps) {
+export default function Payouts({ payouts = [], accounts = [], firms = [], destinations = [], onCreate, onDelete, loading = false }: PayoutsProps) {
   const [showForm, setShowForm] = useState(false);
-  const [form, setForm] = useState<PayoutForm>(emptyForm());
+  const [form, setForm] = useState<PayoutForm>(() => initialForm([], [], []));
   const [saving, setSaving] = useState(false);
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
@@ -75,22 +103,20 @@ export default function Payouts({ payouts = [], accounts = [], firms = [], onCre
 
   const accountList = accounts as AccountRow[];
   const firmList = firms as FirmRow[];
+  const destinationList = useMemo(() => destinations.filter((a) => !a.disabled), [destinations]);
   // Contas desabilitadas não entram no split de um payout novo (só em histórico/ghost).
   const selectableAccounts = useMemo(() => accounts.filter((a) => !a.disabled), [accounts]);
   const accountById = useMemo(() => Object.fromEntries(accountList.map((a) => [a.id, a])), [accountList]);
+  const destinationById = useMemo(() => Object.fromEntries((destinations as AccountRow[]).map((a) => [a.id, a])), [destinations]);
   const firmById = useMemo(() => Object.fromEntries(firmList.map((f) => [f.id, f])), [firmList]);
-  const firmColorOf = (accountId: string) => {
-    const acc = accountById[accountId];
-    const firm = acc?.firmId ? firmById[acc.firmId] : null;
-    return firm?.color || DEFAULT_FIRM_COLOR;
-  };
-  const firmIconOf = (accountId: string) => {
-    const acc = accountById[accountId];
-    const firm = acc?.firmId ? firmById[acc.firmId] : null;
-    return firm?.icon || null;
-  };
   // Conta desabilitada/excluída: o nome ainda resolve, mas marca ghost.
   const isGhost = (accountId: string) => !!accountById[accountId]?.disabled;
+  const methodOptions = useMemo(() => {
+    const set = new Set<string>();
+    for (const p of payouts) if (p.method) set.add(p.method);
+    for (const m of METHODS) set.add(m);
+    return [...set];
+  }, [payouts]);
 
   const summary = useMemo(() => {
     const gross = payouts.reduce((s, p) => s + (Number(p.gross) || 0), 0);
@@ -99,22 +125,17 @@ export default function Payouts({ payouts = [], accounts = [], firms = [], onCre
     return { gross, fee, net, count: payouts.length };
   }, [payouts]);
 
-  // Líquido por firm (soma o net de cada conta pela cor da firm).
+  // Líquido por firm: resolve pela conta e cai para `payout.firmId` (payout sem conta).
   const netByFirm = useMemo<Array<{ label: string; net: number; color: string }>>(() => {
     const acc: Record<string, { label: string; net: number; color: string }> = {};
-    for (const p of payouts as Array<Record<string, any>>) {
-      const split = p.splitByAccount as Record<string, { net?: number }> | undefined;
-      const accountIds = (p.accountIds as string[]) ?? [];
-      const splits: Array<[string, number]> = split && Object.keys(split).length
-        ? Object.entries(split).map(([accountId, s]) => [accountId, Number(s.net) || 0] as [string, number])
-        : accountIds.map((accountId) => [accountId, (Number(p.net) || 0) / Math.max(1, accountIds.length)] as [string, number]);
-      for (const [accountId, net] of splits) {
-        const a = accountById[accountId];
-        const firm = a?.firmId ? firmById[a.firmId] : null;
-        const key = firm?.id || accountId;
-        const label = firm?.name || a?.name || accountId;
+    for (const p of payouts) {
+      for (const share of payoutNetShares(p, accountById)) {
+        const firm = share.firmId ? firmById[share.firmId] : null;
+        const a = share.accountId ? accountById[share.accountId] : null;
+        const key = share.firmId || share.accountId || 'sem-firm';
+        const label = firm?.name || share.firmId || a?.name || 'Sem firm';
         if (!acc[key]) acc[key] = { label, net: 0, color: firm?.color || DEFAULT_FIRM_COLOR };
-        acc[key].net += net;
+        acc[key].net += share.net;
       }
     }
     return Object.values(acc).filter((r) => r.net !== 0);
@@ -126,7 +147,11 @@ export default function Payouts({ payouts = [], accounts = [], firms = [], onCre
       if (statusFilter && p.status !== statusFilter) return false;
       if (!q) return true;
       const names = (p.accountIds ?? []).map((id) => accountById[id]?.name ?? '').join(' ');
-      return `${p.method} ${p.status} ${p.gross} ${p.net} ${names}`.toLowerCase().includes(q);
+      const firmNames = payoutNetShares(p, accountById)
+        .map((s) => (s.firmId ? firmById[s.firmId]?.name ?? s.firmId : ''))
+        .join(' ');
+      const destinationName = p.destinationAccountId ? destinationById[p.destinationAccountId]?.name ?? '' : '';
+      return `${p.method} ${p.status} ${p.gross} ${p.net} ${names} ${firmNames} ${destinationName}`.toLowerCase().includes(q);
     });
     list = list.slice().sort((a, b) => {
       let av: unknown = (a as unknown as Record<string, unknown>)[sortKey];
@@ -136,10 +161,15 @@ export default function Payouts({ payouts = [], accounts = [], firms = [], onCre
       return sortAsc ? (av as number) - (bv as number) : (bv as number) - (av as number);
     });
     return list;
-  }, [payouts, query, statusFilter, sortKey, sortAsc, accountById]);
+  }, [payouts, query, statusFilter, sortKey, sortAsc, accountById, firmById, destinationById]);
 
   const net = form.gross ? Number(form.gross) * Number(form.keptPct) : 0;
   const selectedAccounts = selectableAccounts.filter((a) => (form.weights[a.id] ?? 0) > 0);
+  const hasAttribution = selectedAccounts.length > 0 || !!form.firmId;
+  const openForm = () => {
+    setForm(initialForm(payouts, accountList, destinationList));
+    setShowForm(true);
+  };
   const preview = useMemo(() => {
     if (!form.gross || selectedAccounts.length === 0) return null;
     const weightMap = Object.fromEntries(selectedAccounts.map((a) => [a.id, form.weights[a.id]]));
@@ -154,19 +184,28 @@ export default function Payouts({ payouts = [], accounts = [], firms = [], onCre
   const setWeight = (id: string, v: string | number) => setForm((f) => ({ ...f, weights: { ...f.weights, [id]: Number(v) || 0 } }));
 
   const handleCreate = async () => {
-    if (!form.gross || Number(form.gross) <= 0) return;
+    const gross = Number(form.gross);
+    if (!form.gross || gross <= 0) return;
+    const accountIds = selectedAccounts.map((a) => a.id);
+    const selectedFirmIds = Array.from(new Set(
+      selectedAccounts.map((a) => a.firmId).filter((x): x is string => !!x),
+    ));
+    const derivedFirmId = selectedFirmIds.length === 1 ? selectedFirmIds[0] : '';
+    const firmId = form.firmId || derivedFirmId;
+    if (accountIds.length === 0 && !firmId) return;
     setSaving(true);
     try {
-      const accountIds = selectedAccounts.length > 0 ? selectedAccounts.map((a) => a.id) : (selectableAccounts[0] ? [selectableAccounts[0].id] : []);
       const weightMap = selectedAccounts.length > 0
         ? Object.fromEntries(selectedAccounts.map((a) => [a.id, form.weights[a.id]]))
-        : { [accountIds[0]]: 1 };
-      const splitByAccount = computePayoutSplitByWeight(Number(form.gross), 1 - Number(form.keptPct), weightMap);
+        : {};
+      const splitByAccount = computePayoutSplitByWeight(gross, 1 - Number(form.keptPct), weightMap);
       await onCreate?.({
         id: `payout-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
         accountIds,
-        gross: Number(form.gross),
-        fee: Number(form.gross) * (1 - Number(form.keptPct)),
+        ...(firmId ? { firmId } : {}),
+        ...(form.destinationAccountId ? { destinationAccountId: form.destinationAccountId } : {}),
+        gross,
+        fee: gross * (1 - Number(form.keptPct)),
         net,
         splitByAccount,
         status: form.status,
@@ -175,17 +214,68 @@ export default function Payouts({ payouts = [], accounts = [], firms = [], onCre
         date: form.date ? new Date(form.date).toISOString() : new Date().toISOString(),
       });
       setShowForm(false);
-      setForm(emptyForm());
     } finally {
       setSaving(false);
     }
+  };
+
+  const payoutAccountLabel = (p: PayoutRow): string => {
+    const ids = p.accountIds ?? [];
+    const source = ids.length > 0
+      ? ids.map((id) => {
+        const accName = accountById[id]?.name;
+        if (accName) return accName;
+        const firmName = p.firmId ? firmById[p.firmId]?.name ?? p.firmId : '';
+        return firmName || id;
+      }).join(' | ')
+      : (p.firmId ? firmById[p.firmId]?.name ?? p.firmId : '');
+    const dest = p.destinationAccountId
+      ? ` → ${destinationById[p.destinationAccountId]?.name ?? p.destinationAccountId}`
+      : '';
+    return `${source}${dest}`;
+  };
+
+  const renderDestination = (p: PayoutRow) => {
+    if (!p.destinationAccountId) return null;
+    const dest = destinationById[p.destinationAccountId];
+    return (
+      <span className="py-dest">
+        → {dest?.name ?? p.destinationAccountId}
+      </span>
+    );
+  };
+
+  const renderAttribution = (p: PayoutRow) => {
+    const ids = p.accountIds ?? [];
+    if (ids.length === 0) {
+      if (!p.firmId) return <span className="py-hint">Sem conta/firm</span>;
+      const firm = firmById[p.firmId];
+      return (
+        <span className="py-acct-chip">
+          {firm?.icon ? <span>{firm.icon}</span> : <span className="py-firm-dot" style={{ background: firm?.color || DEFAULT_FIRM_COLOR }} />}
+          {firm?.name || p.firmId}
+        </span>
+      );
+    }
+    return ids.map((id) => {
+      const acc = accountById[id];
+      const firm = (acc?.firmId ? firmById[acc.firmId] : null) || (p.firmId ? firmById[p.firmId] : null);
+      const label = acc?.name ?? firm?.name ?? id;
+      return (
+        <span key={id} className="py-acct-chip">
+          {firm?.icon ? <span>{firm.icon}</span> : <span className="py-firm-dot" style={{ background: firm?.color || DEFAULT_FIRM_COLOR }} />}
+          {label}
+          {isGhost(id) && <Ghost size={11} className="py-ghost" aria-label="Conta desabilitada" />}
+        </span>
+      );
+    });
   };
 
   const exportCsv = () => {
     const head = 'date,gross,fee,net,method,status,accounts';
     const lines = filtered.map((p) => [
       (p.date || p.updatedAt || '').slice(0, 10), p.gross, p.fee, p.net, p.method, p.status,
-      `"${(p.accountIds ?? []).map((id) => accountById[id]?.name ?? id).join(' | ')}"`,
+      `"${payoutAccountLabel(p)}"`,
     ].join(','));
     const blob = new Blob([[head, ...lines].join('\n')], { type: 'text/csv' });
     const url = URL.createObjectURL(blob);
@@ -228,7 +318,7 @@ export default function Payouts({ payouts = [], accounts = [], firms = [], onCre
       <div className="py-toolbar">
         <div className="py-search">
           <Search size={15} />
-          <input className="py-input" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Buscar por conta, método, valor…" aria-label="Buscar payout" />
+          <input className="py-input" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Buscar por conta, firm, método, valor…" aria-label="Buscar payout" />
         </div>
         <select className="py-input" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} aria-label="Filtrar por status" style={{ maxWidth: 160 }}>
           <option value="">Todos os status</option>
@@ -241,7 +331,7 @@ export default function Payouts({ payouts = [], accounts = [], firms = [], onCre
           <option value="gross:desc">Gross (maior)</option>
         </select>
         <button className="py-btn" onClick={exportCsv} disabled={filtered.length === 0}><Download size={14} /> CSV</button>
-        <button className="py-btn py-btn-primary" onClick={() => setShowForm(true)}><Plus size={15} /> Novo payout</button>
+        <button className="py-btn py-btn-primary" onClick={openForm}><Plus size={15} /> Novo payout</button>
       </div>
 
       {/* Lista: tabela no desktop, cards no mobile */}
@@ -267,14 +357,7 @@ export default function Payouts({ payouts = [], accounts = [], firms = [], onCre
                 {filtered.map((p) => (
                   <tr key={p.id}>
                     <td>{(p.date || p.updatedAt || '').slice(0, 10)}</td>
-                    <td>
-                      {(p.accountIds ?? []).map((id) => (
-                        <span key={id} className="py-acct-chip">
-                          {firmIconOf(id) ? <span>{firmIconOf(id)}</span> : <span className="py-firm-dot" style={{ background: firmColorOf(id) }} />}
-                          {accountById[id]?.name ?? id}{isGhost(id) && <Ghost size={11} className="py-ghost" aria-label="Conta desabilitada" />}
-                        </span>
-                      ))}
-                    </td>
+                    <td>{renderAttribution(p)}{renderDestination(p)}</td>
                     <td>{p.method}</td>
                     <td><span className={`py-status ${statusClass(p.status)}`}>{p.status}</span></td>
                     <td className="py-num">{fmtMoney(p.gross)}</td>
@@ -295,11 +378,7 @@ export default function Payouts({ payouts = [], accounts = [], firms = [], onCre
                 </div>
                 <div className="py-card-net py-pos">{fmtMoney(p.net)}</div>
                 <div className="py-card-meta">gross {fmtMoney(p.gross)} · fee {fmtMoney(p.fee)} · {p.method}</div>
-                <div className="py-card-accts">
-                  {(p.accountIds ?? []).map((id) => (
-                    <span key={id} className="py-acct-chip">{firmIconOf(id) ? <span>{firmIconOf(id)}</span> : <span className="py-firm-dot" style={{ background: firmColorOf(id) }} />}{accountById[id]?.name ?? id}{isGhost(id) && <Ghost size={11} className="py-ghost" aria-label="Conta desabilitada" />}</span>
-                  ))}
-                </div>
+                <div className="py-card-accts">{renderAttribution(p)}{renderDestination(p)}</div>
                 {onDelete && <button className="py-btn py-btn-sm py-btn-danger" onClick={() => onDelete(p.id)}>Excluir</button>}
               </div>
             ))}
@@ -324,8 +403,8 @@ export default function Payouts({ payouts = [], accounts = [], firms = [], onCre
                   <input className="py-input" type="number" step="0.01" value={form.keptPct} onChange={(e) => setForm((f) => ({ ...f, keptPct: Number(e.target.value) }))} />
                 </label>
                 <label className="py-field"><span className="py-label">Método</span>
-                  <input className="py-input" list="py-methods" value={form.method} onChange={(e) => setForm((f) => ({ ...f, method: e.target.value }))} />
-                  <datalist id="py-methods">{METHODS.map((m) => <option key={m} value={m} />)}</datalist>
+                  <input className="py-input" list="py-methods" value={form.method} onChange={(e) => setForm((f) => ({ ...f, method: e.target.value }))} placeholder="Ex.: Pix, Rise…" />
+                  <datalist id="py-methods">{methodOptions.map((m) => <option key={m} value={m} />)}</datalist>
                 </label>
                 <label className="py-field"><span className="py-label">Status</span>
                   <select className="py-input" value={form.status} onChange={(e) => setForm((f) => ({ ...f, status: e.target.value }))}>
@@ -335,11 +414,35 @@ export default function Payouts({ payouts = [], accounts = [], firms = [], onCre
                 <label className="py-field"><span className="py-label">Data</span>
                   <input className="py-input" type="date" value={form.date} onChange={(e) => setForm((f) => ({ ...f, date: e.target.value }))} />
                 </label>
+                <label className="py-field"><span className="py-label">Firm (opcional — use para payout sem conta)</span>
+                  <select className="py-input" value={form.firmId} onChange={(e) => setForm((f) => ({ ...f, firmId: e.target.value }))} aria-label="Firm do payout">
+                    <option value="">Sem firm (usar conta)</option>
+                    {firmList.map((firm) => <option key={firm.id} value={firm.id}>{firm.name}</option>)}
+                  </select>
+                </label>
               </div>
+
+              <label className="py-field">
+                <span className="py-label">Conta de destino (onde o líquido cai)</span>
+                <select
+                  className="py-input"
+                  value={form.destinationAccountId}
+                  onChange={(e) => setForm((f) => ({ ...f, destinationAccountId: e.target.value }))}
+                  aria-label="Conta de destino do payout"
+                >
+                  <option value="">Sem conta de destino (não creditar em conta)</option>
+                  {destinationList.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.name}{a.kind ? ` · ${ACCOUNT_KIND_LABEL[a.kind] ?? a.kind}` : ''}
+                    </option>
+                  ))}
+                </select>
+              </label>
 
               <div className="py-split">
                 <div className="py-split-title">Contas (marque e defina o peso) — divisão por peso</div>
-                {selectableAccounts.length === 0 && <div className="py-hint">Nenhuma conta prop — crie em Contas primeiro.</div>}
+                <div className="py-hint">Se perdeu a conta, deixe todas desmarcadas e escolha a <b>Firm</b> acima: o payout continua nos gráficos por firm.</div>
+                {selectableAccounts.length === 0 && <div className="py-hint">Nenhuma conta prop disponível — selecione uma Firm acima para lançar sem conta.</div>}
                 {selectableAccounts.map((a) => {
                   const on = (form.weights[a.id] ?? 0) > 0;
                   const firm = a.firmId ? firmById[a.firmId] : null;
@@ -385,8 +488,11 @@ export default function Payouts({ payouts = [], accounts = [], firms = [], onCre
                 )}
               </div>
 
+              {!hasAttribution && (
+                <div className="py-hint py-warn" role="status">Selecione ao menos uma conta ou uma firm.</div>
+              )}
               <div className="py-actions">
-                <button className="py-btn py-btn-primary" onClick={handleCreate} disabled={saving || !form.gross}>{saving ? 'Aplicando…' : 'Criar e aplicar'}</button>
+                <button className="py-btn py-btn-primary" onClick={handleCreate} disabled={saving || !form.gross || Number(form.gross) <= 0 || !hasAttribution}>{saving ? 'Aplicando…' : 'Criar e aplicar'}</button>
                 <button className="py-btn" onClick={() => setShowForm(false)}>Cancelar</button>
               </div>
             </div>
@@ -430,6 +536,7 @@ const PY_CSS = `
 .py-pos { color: var(--green, #2ecc71); }
 .py-neg { color: var(--red, #e74c3c); }
 .py-acct-chip { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; margin-right: 6px; white-space: nowrap; }
+.py-dest { display: inline-flex; align-items: center; font-size: 11px; color: var(--muted, #a1a7b3); margin-left: 6px; white-space: nowrap; }
 .py-ghost { color: #c9b8ff; flex-shrink: 0; }
 .py-status { font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.3px; padding: 3px 8px; border-radius: 999px; border: 1px solid; }
 .py-st-paid { color: var(--green, #2ecc71); border-color: rgba(46,204,113,0.45); background: rgba(46,204,113,0.1); }
@@ -462,6 +569,7 @@ const PY_CSS = `
 .py-split-input { text-align: right; }
 .py-split-net { text-align: right; font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--green, #2ecc71); }
 .py-hint { font-size: 12px; color: var(--muted, #a1a7b3); }
+.py-warn { color: var(--yellow, #e1b12c); }
 .py-attach-list { display: flex; flex-direction: column; gap: 6px; }
 .py-attach-item { display: flex; align-items: center; justify-content: space-between; font-size: 12px; padding: 6px 10px; border-radius: 8px; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.06); }
 .py-preview { display: flex; gap: 18px; flex-wrap: wrap; font-size: 13px; padding: 10px 12px; border-radius: 10px; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.07); }

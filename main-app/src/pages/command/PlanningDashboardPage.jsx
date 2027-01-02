@@ -49,7 +49,7 @@ export default function PlanningDashboardPage() {
       <div className="cmd-page-head">
         <h1 className="cmd-page-title">Planejamento</h1>
       </div>
-      <ModuleTabsWithPeriod module="planejamento" period={period} onChange={setPeriod} />
+      <ModuleTabsWithPeriod module="planejamento" period={period} onChange={setPeriod} resetKey="planejamento" />
 
       {error && data && <ActionableError stale error={error} onRetry={reload} label="o Planejamento" />}
       {error && !data ? (

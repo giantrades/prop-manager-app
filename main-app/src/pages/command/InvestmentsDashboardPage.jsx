@@ -22,7 +22,7 @@ import OptionIncomeDetail from '@apps/ui/options/OptionIncomeDetail';
 import {
   applyBenchmark, getCdiSeries, computeDcaFromTransactions, inPeriod, relativeSeries,
   dividendHistory, dividendIncomeByMonth, dividendByAsset, getAnnouncedDividends, upcomingDividends,
-  tradeNetPnl,
+  tradeNetPnl, payoutFeeByIncomeTxId, personalIncomeAmount,
 } from '@apps/lib/db';
 import { usePeriod } from '@apps/state';
 import { DashSkeleton, ActionableError } from '@apps/ui/DataState';
@@ -68,8 +68,12 @@ export default function InvestmentsDashboardPage() {
   const waterfall = useMemo(() => {
     const txs = (data?.txs ?? []).filter((t) => inPeriod(t.date, period, []));
     const trades = (data?.trades ?? []).filter((t) => t.exitPrice != null && inPeriod(t.exitDatetime || t.entryDatetime, period, []));
+    const fees = payoutFeeByIncomeTxId(txs);
     const sum = (kinds) => txs.filter((t) => kinds.includes(t.kind)).reduce((s, t) => s + Math.abs(t.amount || 0), 0);
-    const entradas = sum(['income', 'payout_in', 'rebate']);
+    // Entradas: payout entra pelo LÍQUIDO (net = gross − fee), nunca pelo bruto.
+    const entradas = txs
+      .filter((t) => ['income', 'payout_in', 'rebate'].includes(t.kind))
+      .reduce((s, t) => s + Math.abs(t.kind === 'payout_in' ? personalIncomeAmount(t, fees) : (t.amount || 0)), 0);
     const gastos = sum(['expense']);
     const custos = sum(['challenge_cost', 'reset_fee', 'monthly_fee']);
     const tradingPnl = trades.reduce((s, t) => s + tradeNetPnl(t), 0);
@@ -80,6 +84,15 @@ export default function InvestmentsDashboardPage() {
     const fx = data?.portfolio?.fxUSD ?? 1;
     const tradingPnlBrl = r2(tradingPnl * fx);
     return { entradas: r2(entradas), gastos: r2(gastos), custos: r2(custos), tradingPnl: tradingPnlBrl, variacao: r2(entradas - gastos - custos + tradingPnlBrl) };
+  }, [data, period]);
+
+  // Payouts do período (líquido) para o card do topo — muda com Mês/Intervalo/Tudo.
+  const payoutPeriod = useMemo(() => {
+    const list = (data?.payouts ?? []).filter((p) => inPeriod(p.date || p.updatedAt, period, []));
+    return {
+      count: list.length,
+      net: list.reduce((s, p) => s + (Number(p.net) || 0), 0),
+    };
   }, [data, period]);
 
   // Os pies são em BRL (convenção dos totais). Cada linha é convertida pela sua própria
@@ -177,7 +190,7 @@ export default function InvestmentsDashboardPage() {
       <div className="cmd-page-head">
         <h1 className="cmd-page-title">Investimentos</h1>
       </div>
-      <ModuleTabsWithPeriod module="investimentos" period={period} onChange={setPeriod} />
+      <ModuleTabsWithPeriod module="investimentos" period={period} onChange={setPeriod} resetKey="investimentos" />
 
       {error && pf && <ActionableError stale error={error} onRetry={reload} label="os Investimentos" />}
       {error && !pf ? (
@@ -192,22 +205,18 @@ export default function InvestmentsDashboardPage() {
               {/* netWorth/components vêm em BRL (convenção do motor) — declarar a moeda
                   faz o fmtMoney converter para a moeda de EXIBIÇÃO, não tratar como USD. */}
               <div className="stat">{fmtMoney(data.nw.netWorth, 'USD')}</div>
-              <div className="muted">cash {fmtMoney(data.nw.components.cash, 'USD')}</div>
             </div>
             <div className={`card ${pf.totalPnl >= 0 ? 'accent1' : 'accent2'}`}>
               <h3>Investido</h3>
               <div className="stat">{fmtMoney(pf.totalValue, 'USD')}</div>
-              <div className="muted">custo {fmtMoney(pf.totalCost, 'USD')}</div>
             </div>
             <div className={`card ${pf.totalPnl >= 0 ? 'accent1' : 'accent2'}`}>
               <h3>PnL</h3>
               <div className="stat">{fmtMoney(pf.totalPnl, 'USD')}</div>
-              <div className="muted">{fmtPct(pf.pnlPercent)}</div>
             </div>
             <div className="card accent4">
-              <h3>Posições</h3>
-              <div className="stat">{data.positions.length}</div>
-              <div className="muted">{pf.staleCount} marca(s) velha(s)</div>
+              <h3>Payouts (líquido)</h3>
+              <div className="stat">{fmtMoney(payoutPeriod.net, 'USD')}</div>
             </div>
           </div>
 
